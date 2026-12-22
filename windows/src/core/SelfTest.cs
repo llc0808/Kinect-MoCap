@@ -26,6 +26,9 @@ namespace KinectMoCap
             public RecordStats Last;                                   // 最近一次保存好的录制
         }
         Probe probe; int frames;
+        public string Speed { get { EngineStats e = engine.Stats; return "认人 " + e.SolveMs.ToString("0.0", CultureInfo.InvariantCulture) + " 毫秒，画一张 " + e.DrawMs.ToString("0.0", CultureInfo.InvariantCulture) + " 毫秒"; } }
+        /// 正在回放的录制本身每秒有几张
+        public double TakeRate => playback == null || playback.Duration <= 0 ? 0 : (playback.Count - 1) / playback.Duration;
 
         sealed class Step { public string Name; public double Wait; public Action Go; public Func<bool> Ok; }
         readonly List<Step> steps = new List<Step>();
@@ -69,7 +72,7 @@ namespace KinectMoCap
             void Keep() => before = engine.Options;
 
             Add("有画面", () => { }, () => status.State == SourceState.Running && Volatile.Read(ref frames) > 10, 3);
-            Add("截图：演示", () => Shoot("自检-演示.png"), () => true);
+            Add("截图：演示", () => { p.Log.Append("　演示画面每秒 " + engine.Stats.Fps.ToString("0.0", CultureInfo.InvariantCulture) + " 张（没有显卡或处理器较慢时不到 30），" + Speed + "\n"); Shoot("自检-演示.png"); }, () => true);
             for (int i = 0; i < 3; i++)
             {
                 var q = (Ratio)i; int n = i;
@@ -117,7 +120,7 @@ namespace KinectMoCap
             Add("鼠标移开提示消失", () => MouseLeave(), () => tip == null && !OverButton);
             Add("F11 全屏", () => Press(KeyName.F11), () => shell.FullScreen && shownControls, 0.6);
             Add("全屏时鼠标不动，按钮藏起来", () => { }, () => !shownControls, 3.2);
-            Add("动一下鼠标，按钮回来", () => MouseMove(width / 2f, height / 2f), () => shownControls);
+            Add("动一下鼠标，按钮回来", () => MouseMove(width / 2f + (mx == width / 2f ? 40 : 0), height / 2f), () => shownControls);      // 真的鼠标可能正好停在正中间
             Add("Esc 退出全屏", () => Press(KeyName.Escape), () => !shell.FullScreen, 0.6);
             Add("按钮 全屏", () => Click(full), () => shell.FullScreen, 0.6);
             Add("F 退出全屏", () => Press('F'), () => !shell.FullScreen && shownControls, 0.6);
@@ -186,15 +189,18 @@ namespace KinectMoCap
             var p = probe;
             if (i == steps.Count) { Real(); return; }
             var s = steps[i];
+            double start = Clock.Now;
             try { s.Go(); } catch (Exception e) { p.Log.Append("  （" + s.Name + " 出错：" + e.Message + "）\n"); }
-            After(s.Wait, () =>
+            void Look()
             {
-                Refresh(); bool good;
+                Refresh(); bool good; double late = Clock.Now - start - s.Wait;
                 try { good = s.Ok(); } catch { good = false; }
+                if (!good && late < 5) { After(0.2, Look); return; }       // 慢的电脑再等等，最多 5 秒
                 p.Total++; if (!good) p.Bad++;
-                p.Log.Append(good ? "✓ " : "✗ ").Append(s.Name).Append(good ? "" : "　" + State(engine.Options)).Append('\n');
+                p.Log.Append(good ? "✓ " : "✗ ").Append(s.Name).Append(!good ? "　" + State(engine.Options) : late > 0.5 ? "（慢了 " + late.ToString("0.0", CultureInfo.InvariantCulture) + " 秒）" : "").Append('\n');
                 Run(i + 1);
-            });
+            }
+            After(s.Wait, Look);
         }
 
         /// 停在刚录的那一段上，画面和按钮都不动，让外壳检查真正的窗口、键盘、鼠标和编码器，然后去连 Kinect

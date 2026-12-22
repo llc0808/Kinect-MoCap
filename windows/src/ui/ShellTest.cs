@@ -54,7 +54,8 @@ namespace KinectMoCap
         {
             const string nt = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
             yield return "程序版本：" + typeof(App).Assembly.GetName().Version.ToString(3);
-            yield return "系统：" + Reg(nt, "ProductName") + " " + Reg(nt, "DisplayVersion") + "（" + Reg(nt, "CurrentBuild") + "." + Reg(nt, "UBR") + "），.NET Framework " +
+            int build; string name = Reg(nt, "ProductName"); if (int.TryParse(Reg(nt, "CurrentBuild"), out build) && build >= 22000) name = name.Replace("Windows 10", "Windows 11");      // Windows 11 在这里还写着 10
+            yield return "系统：" + name + " " + Reg(nt, "DisplayVersion") + "（" + Reg(nt, "CurrentBuild") + "." + Reg(nt, "UBR") + "），.NET Framework " +
                 Reg(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Version") + "，处理器类型 " + Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE");
             var m = new MemoryStatus { Length = (uint)Marshal.SizeOf(typeof(MemoryStatus)) }; GlobalMemoryStatusEx(ref m);
             yield return "处理器：" + Reg(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString") + "，" + Environment.ProcessorCount + " 线程；内存 " + F(m.Total / 1073741824.0) + " GB，空闲 " + F(m.Free / 1073741824.0) + " GB";
@@ -173,73 +174,118 @@ namespace KinectMoCap
                 for (int x = x0; x < x1; x++, n += 3) { int i = (y * w + x) * 4, j = ((y + dy) * w + x + dx) * 4; for (int k = 0; k < 3; k++) sum += Math.Abs(a[i + k] - b[j + k]); }
             return n == 0 ? 255 : sum / (double)n;
         }
+        void Shot(string name, byte[] px, int w, int h, bool hidden)
+        {
+            string path = Path.Combine(App.Logs, name);
+            if (!hidden) SavePng(path, px, w, h); else File.Delete(path);    // 被挡住时截到的是别人的窗口，不存
+        }
+        Edges AreaRect() { System.Windows.Point o = area.PointToScreen(new System.Windows.Point(0, 0)); int x = (int)Math.Round(o.X), y = (int)Math.Round(o.Y); return new Edges { L = x, T = y, R = x + areaW, B = y + areaH }; }
+        /// 屏幕上这一块有没有被别的程序的窗口挡住。挡住时返回那个程序的名字，没有挡住返回 null
+        string Covered(Edges r)
+        {
+            for (int j = 1; j < 10; j++)
+                for (int i = 1; i < 10; i++)
+                {
+                    IntPtr h = GetAncestor(WindowFromPoint(new Dot { X = r.L + (r.R - r.L) * i / 10, Y = r.T + (r.B - r.T) * j / 10 }), 2);
+                    if (h == Handle || h == IntPtr.Zero) continue;
+                    uint pid; GetWindowThreadProcessId(h, out pid);
+                    try { using (Process p = Process.GetProcessById((int)pid)) return p.ProcessName; } catch (Exception) { return "不知道名字的程序"; }
+                }
+            return null;
+        }
         Box ButtonRow() { Box a = core.Where("录制"), b = core.Where("全屏"); return new Box(a.X, a.Y, b.Right - a.X, a.H); }
 
         async Task TestWindow(Action<bool?, string> item)
         {
             core.MouseLeave(); await Task.Delay(400);
-            byte[] want = core.Snapshot(), got = GrabArea(); int w = areaW, h = areaH;
-            SavePng(Path.Combine(App.Logs, "自检-真实窗口.png"), got, w, h);
+            byte[] want = core.Snapshot(), got = GrabArea(); int w = areaW, h = areaH; string cover = Covered(AreaRect());
+            Shot("自检-真实窗口.png", got, w, h, cover != null);
             double all = Differ(want, got, w, h, new Box(0, 0, w, h)); Box row = ButtonRow(); double best = 255; int bx = 0, by = 0;
             for (int dy = -3; dy <= 3; dy++) for (int dx = -3; dx <= 3; dx++) { double d = Differ(want, got, w, h, row, dx, dy) + (dx == 0 && dy == 0 ? 0 : 0.01); if (d < best) { best = d; bx = dx; by = dy; } }
-            item(all < 3 && best < 3 && bx == 0 && by == 0, "屏幕上看到的和程序画的一样：整个画面平均差 " + F(all, "0.00") + "，按钮那一行差 " + F(Differ(want, got, w, h, row), "0.00") + "（满分 255）" + (bx != 0 || by != 0 ? "，按钮偏了 " + bx + "," + by + " 像素" : "") + "。截图：自检-真实窗口.png");
+            if (cover != null) item(null, "窗口被别的程序挡住了（" + cover + "），没有比对屏幕上看到的画面");
+            else item(all < 3 && best < 3 && bx == 0 && by == 0, "屏幕上看到的和程序画的一样：整个画面平均差 " + F(all, "0.00") + "，按钮那一行差 " + F(Differ(want, got, w, h, row), "0.00") + "（满分 255）" + (bx != 0 || by != 0 ? "，按钮偏了 " + bx + "," + by + " 像素" : "") + "。截图：自检-真实窗口.png");
             item(layerBits != null && layerBits.PixelWidth == w && layerBits.PixelHeight == h && Math.Abs(layer.ActualWidth * scale - w) < 0.6 && Math.Abs(layer.ActualHeight * scale - h) < 0.6, "按钮和文字按屏幕像素一比一显示（" + layer.ActualWidth.ToString(inv) + " × " + scale.ToString(inv) + " = " + F(layer.ActualWidth * scale, "0.##") + "，应当是 " + w + "）");
         }
 
         // ───────────── 真的键盘和鼠标 ─────────────
 
         bool InFront => GetForegroundWindow() == Handle;
+        /// 让本窗口到最前面。别的程序占着时，系统不让程序自己抢，就像人一样点一下标题栏
+        async Task<bool> ToFront()
+        {
+            if (InFront) return true;
+            Activate(); area.Focus(); if (await Until(() => InFront, 0.3)) return true;
+            Edges r = WindowRect(); if (!await ClickAt(new Dot { X = (r.L + r.R) / 2, Y = r.T + (int)(14 * scale) })) return false;
+            bool ok = await Until(() => InFront, 1); area.Focus(); return ok;
+        }
         /// 只在本窗口位于最前面时才按，免得按到别的程序里去
         async Task<bool> Tap(int vk)
         {
-            if (!InFront) { Activate(); area.Focus(); await Task.Delay(200); }
-            if (!InFront) return false;
+            if (!await ToFront()) return false;
             var k = new[] { new Input { Type = 1 }, new Input { Type = 1 } };
             for (int i = 0; i < 2; i++) { k[i].U.Key.Vk = (ushort)vk; k[i].U.Key.Scan = (ushort)MapVirtualKey((uint)vk, 0); k[i].U.Key.Flags = i == 0 ? 0u : 2u; }
             SendInput(2, k, Marshal.SizeOf(typeof(Input))); await Task.Delay(350); return true;
         }
         /// 在控件的中间点一下真的鼠标
-        async Task<bool> ClickOn(Box b)
+        Task<bool> ClickOn(Box b)
         {
-            System.Windows.Point p = area.PointToScreen(new System.Windows.Point(b.MidX / scale, b.MidY / scale)); var at = new Dot { X = (int)Math.Round(p.X), Y = (int)Math.Round(p.Y) };
+            System.Windows.Point p = area.PointToScreen(new System.Windows.Point(b.MidX / scale, b.MidY / scale));
+            return ClickAt(new Dot { X = (int)Math.Round(p.X), Y = (int)Math.Round(p.Y) });
+        }
+        /// 在屏幕上的这一点点一下；这里盖着别的窗口就不点
+        async Task<bool> ClickAt(Dot at)
+        {
             if (GetAncestor(WindowFromPoint(at), 2) != Handle) return false;
             Dot old; GetCursorPos(out old); SetCursorPos(at.X, at.Y); await Task.Delay(150);
             var m = new[] { new Input { Type = 0 }, new Input { Type = 0 } }; m[0].U.Mouse.Flags = 2; m[1].U.Mouse.Flags = 4;
             SendInput(2, m, Marshal.SizeOf(typeof(Input))); await Task.Delay(350); SetCursorPos(old.X, old.Y); return true;
         }
 
+        /// 等到 ok 成立，最多等 seconds 秒（慢的电脑反应慢）
+        static async Task<bool> Until(Func<bool> ok, double seconds = 3)
+        {
+            for (var w = Stopwatch.StartNew(); !ok(); await Task.Delay(50)) if (w.Elapsed.TotalSeconds > seconds) return false;
+            return true;
+        }
+
         async Task TestInput(Func<RenderOptions> options, Action<bool?, string> item)
         {
-            RenderOptions a = options(); bool sent = await Tap('B'); RenderOptions b = options();
-            if (!sent) item(null, "窗口没能到最前面，没有测真的键盘");
+            bool on = options().Skeleton; var dead = new List<string>();
+            if (!await Tap('B')) item(null, "窗口没能到最前面，没有测真的键盘");
             else
             {
-                await Tap('B'); await Tap('3'); ViewMode color = options().Mode; await Tap('0');
-                item(b.Skeleton != a.Skeleton && options().Skeleton == a.Skeleton && color == ViewMode.Color && options().Mode == ViewMode.Trio, "真的键盘：B、3、0 都有反应" + (InputLanguageManager.Current.CurrentInputLanguage == null ? "" : "（现在的输入法 " + InputLanguageManager.Current.CurrentInputLanguage.Name + "）"));
+                if (!await Until(() => options().Skeleton != on)) dead.Add("B");
+                await Tap('B'); if (!await Until(() => options().Skeleton == on)) dead.Add("再按 B");
+                await Tap('3'); if (!await Until(() => options().Mode == ViewMode.Color)) dead.Add("3");
+                await Tap('0'); if (!await Until(() => options().Mode == ViewMode.Trio)) dead.Add("0");
+                item(dead.Count == 0, "真的键盘：" + (dead.Count == 0 ? "B、3、0 都有反应" : "没有反应的键：" + string.Join("、", dead)) + (InputLanguageManager.Current.CurrentInputLanguage == null ? "" : "（现在的输入法 " + InputLanguageManager.Current.CurrentInputLanguage.Name + "）"));
                 // 空格继续播放，数一数窗口一秒换几张画面，再暂停
-                await Tap(0x20); int n0 = pictures; var w = Stopwatch.StartNew(); await Task.Delay(2000); double fps = (pictures - n0) / w.Elapsed.TotalSeconds; await Tap(0x20);
-                item(fps > 24, "空格能继续播放，窗口每秒换 " + F(fps) + " 张画面（应当接近 30）");
+                await Tap(0x20); int n0 = pictures; var w = Stopwatch.StartNew(); await Task.Delay(1200); double fps = (pictures - n0) / w.Elapsed.TotalSeconds; await Tap(0x20);
+                item(core.TakeRate > 0 && fps > core.TakeRate * 0.85, "空格能继续播放，窗口每秒换 " + F(fps) + " 张画面（这段录制本身每秒 " + F(core.TakeRate) + " 张；" + core.Speed + "）");
             }
-            a = options(); bool hit = await ClickOn(core.Where("骨骼")); b = options();
-            if (!hit) { item(null, "按钮被别的窗口挡住了，没有测真的鼠标"); return; }
-            await ClickOn(core.Where("画面", 4)); ViewMode depth = options().Mode; await ClickOn(core.Where("画面", 0)); await ClickOn(core.Where("骨骼"));
-            item(b.Skeleton != a.Skeleton && depth == ViewMode.Depth && options().Mode == ViewMode.Trio && options().Skeleton == a.Skeleton, "真的鼠标：点哪里就是哪里（骨骼、深度、三人）");
+            on = options().Skeleton; dead.Clear();
+            if (!await ClickOn(core.Where("骨骼"))) { item(null, "按钮被别的窗口挡住了，没有测真的鼠标"); return; }
+            if (!await Until(() => options().Skeleton != on)) dead.Add("骨骼");
+            await ClickOn(core.Where("画面", 4)); if (!await Until(() => options().Mode == ViewMode.Depth)) dead.Add("深度");
+            await ClickOn(core.Where("画面", 0)); if (!await Until(() => options().Mode == ViewMode.Trio)) dead.Add("三人");
+            await ClickOn(core.Where("骨骼")); if (!await Until(() => options().Skeleton == on)) dead.Add("再点骨骼");
+            item(dead.Count == 0, "真的鼠标：" + (dead.Count == 0 ? "点哪里就是哪里（骨骼、深度、三人）" : "点了没有反应的按钮：" + string.Join("、", dead)));
         }
 
         // ───────────── 菜单和全屏 ─────────────
 
         async Task TestMenus(Func<RenderOptions> options, Action<bool?, string> item)
         {
-            var bad = new List<string>(); int count = 0;
+            var bad = new List<string>(); int count = 0; bool hidden = Covered(AreaRect()) != null;      // 要在打开菜单以前看，菜单自己也是一个窗口
             foreach (MenuItem top in menu.Items)
             {
                 top.IsSubmenuOpen = true; await Task.Delay(250);
                 if (!top.IsSubmenuOpen) bad.Add(top.Header + " 打不开");
                 foreach (MenuItem m in top.Items.OfType<MenuItem>()) { count++; if (string.IsNullOrEmpty(m.Header as string)) bad.Add(top.Header + " 里有空白的一行"); else if (m.ActualHeight < 10) bad.Add(m.Header + " 没有显示出来"); }
-                if (Equals(top.Header, "视图")) SavePng(Path.Combine(App.Logs, "自检-菜单.png"), GrabArea(), areaW, areaH);
+                if (Equals(top.Header, "视图")) Shot("自检-菜单.png", GrabArea(), areaW, areaH, hidden);
                 top.IsSubmenuOpen = false; await Task.Delay(120);
             }
-            RenderOptions a = options(); bool sent = await Tap('M'), works = options().Flip != a.Flip; if (sent) await Tap('M');       // 菜单关上以后按键还得管用
+            RenderOptions a = options(); bool sent = await Tap('M'), works = sent && await Until(() => options().Flip != a.Flip); if (sent) await Tap('M');       // 菜单关上以后按键还得管用
             item(bad.Count == 0 && (!sent || works), "菜单：" + menu.Items.Count + " 个、共 " + count + " 项，都打得开" + (sent ? "，关上以后按键照常" : "") + (bad.Count > 0 ? "。不对的：" + string.Join("；", bad) : works || !sent ? "" : "。关上菜单以后按键没有反应"));
         }
 
@@ -254,15 +300,15 @@ namespace KinectMoCap
                 WindowState = max ? WindowState.Maximized : WindowState.Normal; await Task.Delay(500);
                 Edges before = WindowRect(), screen = ScreenRect(); string from = max ? "最大化的窗口" : "普通窗口";
                 if (!await Tap(0x7A)) FullScreen = true;                      // F11
-                await Task.Delay(700); core.MouseLeave(); await Task.Delay(300);
-                Edges now = WindowRect(); byte[] want = core.Snapshot(), got = Grab(screen.L, screen.T, screen.R - screen.L, screen.B - screen.T);
+                await Until(() => full && WindowRect().B >= screen.B); await Task.Delay(700); core.MouseLeave(); await Task.Delay(300);
+                Edges now = WindowRect(); byte[] want = core.Snapshot(), got = Grab(screen.L, screen.T, screen.R - screen.L, screen.B - screen.T); string cover = Covered(screen);
                 bool covers = full && now.L <= screen.L && now.T <= screen.T && now.R >= screen.R && now.B >= screen.B, same = areaW == screen.R - screen.L && areaH == screen.B - screen.T;
                 double d = same ? Differ(want, got, areaW, areaH, new Box(0, 0, areaW, areaH)) : 255, low = same ? Differ(want, got, areaW, areaH, new Box(0, areaH - 70 * scale, areaW, 70 * scale)) : 255;
-                if (!max) SavePng(Path.Combine(App.Logs, "自检-真实全屏.png"), got, screen.R - screen.L, screen.B - screen.T);
+                if (!max) Shot("自检-真实全屏.png", got, screen.R - screen.L, screen.B - screen.T, cover != null);
                 if (!await Tap(0x1B)) FullScreen = false;                     // Esc
-                await Task.Delay(700); Edges after = WindowRect();
+                await Until(() => !full); await Task.Delay(700); Edges after = WindowRect();
                 bool back = !full && Math.Abs(after.L - before.L) <= 2 && Math.Abs(after.T - before.T) <= 2 && Math.Abs(after.R - before.R) <= 2 && Math.Abs(after.B - before.B) <= 2 && (WindowState == WindowState.Maximized) == max;
-                item(covers && d < 3 && low < 3 && back, "从" + from + "进全屏：" + (covers ? "盖住了整块屏幕" : "没有盖住整块屏幕（" + now + "，屏幕 " + screen + "）") + "，和程序画的差 " + F(d, "0.00") + "，任务栏的位置差 " + F(low, "0.00") + "；退出后" + (back ? "回到原来的样子" : "没有回到原来的样子（" + before + " → " + after + "）"));
+                item(!covers || !back ? false : cover != null ? (bool?)null : d < 3 && low < 3, "从" + from + "进全屏：" + (covers ? "盖住了整块屏幕" : "没有盖住整块屏幕（" + now + "，屏幕 " + screen + "）") + (cover != null ? "，被别的程序挡住了（" + cover + "），没有比对画面" : "，和程序画的差 " + F(d, "0.00") + "，任务栏的位置差 " + F(low, "0.00")) + "；退出后" + (back ? "回到原来的样子" : "没有回到原来的样子（" + before + " → " + after + "）"));
             }
             WindowState = WindowState.Normal; await Task.Delay(300);
         }
@@ -284,6 +330,7 @@ namespace KinectMoCap
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Dot p);
         [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
         [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Edges r);
         [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr m, ref MonitorInfo i);

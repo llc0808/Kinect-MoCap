@@ -25,7 +25,7 @@
 **[下载 Kinect-MoCap-Mac.zip](https://github.com/llc0808/Kinect-MoCap/releases/latest/download/Kinect-MoCap-Mac.zip)**
 
 - 要苹果芯片（M1 或更新），macOS 14 或更新。点屏幕左上角的苹果 → 关于本机，“芯片”写着 Apple M 开头就可以。
-- 接 Kinect 看过画面，还没有两个人在前面完整跳过一段。
+- 接 Kinect 看过画面，还没有两个人在前面完整跳过一段。在云端的 macOS 15 和 26 上也打开过，录制、回放都能用（那里没有 Kinect）。
 
 打开：
 
@@ -37,7 +37,7 @@
 
 **[下载 Kinect-MoCap-Windows.zip](https://github.com/llc0808/Kinect-MoCap/releases/latest/download/Kinect-MoCap-Windows.zip)**
 
-- **还没有在真的 Windows 电脑上运行过**，主要部分在 Mac 上测过。愿意帮忙试的话，请照[自检说明](docs/windows-selftest.md)做一遍，大约两三分钟。
+- 在云端的 Windows 11、Windows Server 2022 和 2025 上自检过，界面、录制、回放都正常。云端没有 Kinect，**接着 Kinect 的 Windows 电脑上还没有试过**。愿意帮忙的话，请照[自检说明](docs/windows-selftest.md)做一遍，大约两三分钟。
 - 要 Windows 10（1903 或更新）或 Windows 11，64 位，Intel 或 AMD 处理器。在“设置 → 系统 → 系统信息”里看。
 
 打开：
@@ -150,8 +150,8 @@ Kinect 是微软的商标，TouchDesigner 是 Derivative 的商标。这是独�
 
 Kinect-MoCap turns two dancers in front of one Kinect v2 into three stick figures in real time: each dancer's own avatar, plus a **shared avatar** in the middle whose upper body follows one dancer and whose lower body follows the other. Skeletons are streamed to TouchDesigner over OSC (port 7000), and colour, depth, infrared, body segmentation and skeletons can be recorded and played back (no audio).
 
-- **Mac**: Apple silicon, macOS 14 or later, no driver needed. If macOS refuses to open the app, go to System Settings → Privacy & Security → Open Anyway.
-- **Windows**: Windows 10 1903 or later, x64, with [Kinect for Windows SDK 2.0](https://www.microsoft.com/en-us/download/details.aspx?id=44561). This build has **not been run on a real Windows PC yet**; [test reports](docs/windows-selftest.md) are welcome.
+- **Mac**: Apple silicon, macOS 14 or later, no driver needed. If macOS refuses to open the app, go to System Settings → Privacy & Security → Open Anyway. Tried with a Kinect on one Mac, and without one on cloud machines running macOS 15 and 26.
+- **Windows**: Windows 10 1903 or later, x64, with [Kinect for Windows SDK 2.0](https://www.microsoft.com/en-us/download/details.aspx?id=44561). The self-test passes on cloud machines (Windows 11, Windows Server 2022 and 2025), which have no Kinect. It has **not been tried on a Windows PC with a Kinect yet**; [test reports](docs/windows-selftest.md) are welcome.
 - **TouchDesigner**: tested only against a simulated environment so far.
 - The interface and the documentation are in Chinese.
 

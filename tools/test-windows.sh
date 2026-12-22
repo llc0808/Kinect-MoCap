@@ -50,12 +50,14 @@ OUT="$C/wintest-all-rec" FILES="Types.cs Shared.cs Calibration.cs Json.cs Record
 OUT="$C/wintest-all-track" FILES="Types.cs Calibration.cs Shared.cs Avatars.cs Tracker.cs" NATIVE="" BUILD_ONLY=1 tools/win-test.sh windows/test/TrackerTest.cs || exit 1
 echo "编译 $((SECONDS - from)) 秒。第一批：和 Mac 版逐项对照…"
 run Cal 60 cal
-run Demo 200 demo; run Osc 200 osc; run Avatar 280 avatar; run Record-joints 100 joints; run Record-text 60 text; run Tracker-newcomer 60 tracker newcomer
+run Osc 200 osc; run Avatar 280 avatar; run Record-joints 100 joints; run Record-text 60 text; run Tracker-newcomer 60 tracker newcomer
 wait
 echo "第二批：画面、认人…"
 run Picture 250 picture; for s in leave both renew blink cross; do run "Tracker-$s" 200 scene $s; done
 wait
 echo "第三批：看时间的测试，不能让电脑太忙…"
+run Demo 200 demo                                          # 里面量每帧用时，要单独跑
+wait
 run Kinect 200 kinect; run App 300 app; run Record-there 200 there; run Record-back 100 back; run Record-vanish 60 rec vanish "$T/record/vanish"; run Record-full 60 full; run Record-gone 60 gone; run Record-fat 150 fat
 wait
 run App-strict 400 strict; run Record-slow 100 rec slow "$T/record/slow"; run Record-stopload 100 rec stopload "$T/record/stopload"; run Record-seek 60 rec seek "$R"; run Record-big 150 rec big "$R" "$T/record/big"

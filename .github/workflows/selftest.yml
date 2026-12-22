@@ -34,6 +34,17 @@ jobs:
           if ((Get-CimInstance Win32_OperatingSystem).ProductType -ne 1) { Install-WindowsFeature Server-Media-Foundation | Out-String }
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "换不了屏幕大小：$_" }
           Get-CimInstance Win32_VideoController | Select-Object Name, CurrentHorizontalResolution, CurrentVerticalResolution | Out-String
+      - name: 关掉首次开机的设置页面
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        run: |
+          # 云端的 Windows 11 停在“选择隐私设置”，盖住整块屏幕；关掉以后又会弹出开始菜单和一个 WSL 的提示窗口
+          Stop-Process -Name WWAHost -Force -ErrorAction SilentlyContinue; Start-Sleep 5
+          Stop-Process -Name StartMenuExperienceHost, wsl -Force -ErrorAction SilentlyContinue; Start-Sleep 5
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $r = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $r.Width, $r.Height
+          [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Kinect-MoCap" | Out-Null; $b.Save("$env:LOCALAPPDATA\Kinect-MoCap\桌面.png")
       - name: 用 Windows 自带的杀毒软件查一遍
         shell: pwsh
         continue-on-error: true
@@ -83,6 +94,9 @@ jobs:
           perl -e 'alarm 480; exec @ARGV' "app/Kinect 动捕.app/Contents/MacOS/KinectMoCap" --demo --check "$PWD/out" --drive || echo "退出码 $?"
           cat out/drive.txt
           grep -q "项正常" out/drive.txt && ! grep -E '^\s*✗' out/drive.txt
+      - name: 截图
+        if: always()
+        run: perl -e 'alarm 60; exec @ARGV' "app/Kinect 动捕.app/Contents/MacOS/KinectMoCap" --demo --check "$PWD/out" --seconds 8 || echo "退出码 $?"
       - uses: actions/upload-artifact@v6
         if: always()
         with:

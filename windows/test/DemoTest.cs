@@ -83,6 +83,25 @@ namespace KinectMoCap
                 if (threads == 0) Check(Pct(ms, 0.5) <= 12, "多线程每帧 <= 12 毫秒");
             }
 
+            Console.WriteLine("== 用不到彩色照片的时候");
+            {
+                var ms = new List<double>();
+                for (int n = 0; n < 40; n++) { var w = Stopwatch.StartNew(); demo.Make(600 + n, 0, false).Dispose(); ms.Add(w.Elapsed.TotalMilliseconds); }
+                Console.WriteLine($"  不画彩色，每帧中位数 {Pct(ms, 0.5):0.0} 毫秒");
+                Frame a = demo.Make(610, 0, false), b = demo.Make(610);
+                Check(a.Color == null && b.Color != null && a.Depth.SequenceEqual(b.Depth) && a.Infrared.SequenceEqual(b.Infrared) && a.BodyIndex.SequenceEqual(b.BodyIndex), "少的只是彩色，深度、红外、人体编号一点不差");
+                a.Dispose(); b.Dispose();
+                bool show = false; var lazy = new DemoSource { NeedsColor = () => Volatile.Read(ref show) }; var seen = new List<bool>();
+                lazy.OnFrame = f => { lock (seen) seen.Add(f.Color != null); f.Dispose(); };
+                bool[] Take(int wait) { lock (seen) seen.Clear(); Thread.Sleep(wait); lock (seen) return seen.ToArray(); }
+                lazy.Start(); bool[] idle = Take(1000);
+                Volatile.Write(ref show, true); bool[] shown = Take(500);
+                Volatile.Write(ref show, false); Take(100); var quiet = new CountSink(); lazy.Sink = quiet; bool[] taped = Take(500); lazy.Stop();
+                Check(idle.Length > 25 && idle.Count(c => c) >= idle.Length / 6 - 1 && idle.Count(c => c) <= idle.Length / 6 + 2, $"用不到时每 6 张画一张（{idle.Count(c => c)}/{idle.Length}）");
+                Check(shown.Length > 12 && shown.Skip(2).All(c => c), $"一要显示，马上每张都有（{shown.Count(c => c)}/{shown.Length}）");
+                Check(taped.Length > 12 && taped.Skip(2).All(c => c) && quiet.Colors == quiet.Depths && quiet.Colors >= taped.Length - 2, $"一开始录制，每张都有彩色（{quiet.Colors}/{quiet.Depths}）");
+            }
+
             Console.WriteLine("== 播放 5 秒");
             var src = new DemoSource(); var sink = new CountSink(); src.Sink = sink;
             var got = new List<Frame>(); var arrive = new List<double>(); var states = new List<SourceStatus>(); int after = 0; bool stopped = false;

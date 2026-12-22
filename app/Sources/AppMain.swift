@@ -624,7 +624,7 @@ extension AppController {
             step("火柴人开关", { how("b", 0) }, { [self] in o.skeleton != before.skeleton && (stickButton.state == .on) == o.skeleton }); step("镜像开关", { how("m", 0) }, { [self] in o.flip != before.flip && (flipButton.state == .on) == o.flip })
         }
         step("→ 微调拼接", { press("", 124) }, { [self] in pipe.renderer.compositor.splicer.nudge == nudged + 20 }); step("← 微调拼接", { press("", 123) }, { [self] in pipe.renderer.compositor.splicer.nudge == nudged - 20 })
-        step("P 重新选人", { press("p") }, { [self] in message.stringValue == "已重新选人" && !messagePlate.isHidden }); step("重新选人后又认出两人", wait: 1, {}, { [self] in pipe.currentStats.people == 2 })
+        step("P 重新选人", { press("p") }, { [self] in message.stringValue == "已重新选人" && !messagePlate.isHidden }); step("重新选人后又认出两人", wait: 1, {}, { [self] in pipe.currentStats.dancers == 2 })
         step("停止发送骨架", { [self] in if !sending { toggleOSC() }; menu("t") }, { [self] in !sending && pipe.osc.current == nil }); step("恢复发送骨架", { menu("t") }, { [self] in sending && pipe.osc.current == target })
         step("地址窗口打开", wait: 0.6, { [self] in editTarget() }, { [self] in fields(window.attachedSheet?.contentView).count == 2 })
         step("端口填错会提示", wait: 1.2, { [self] in fields(window.attachedSheet?.contentView).last?.stringValue = "99"; sheet("开始发送") }, { [self] in target.port != 99 && window.attachedSheet != nil }); step("关掉提示", wait: 0.8, { sheet("好") }, { [self] in window.attachedSheet == nil })
@@ -633,13 +633,13 @@ extension AppController {
         step("R 开始录制", wait: 2.5, { press("r") }, { [self] in pipe.isRecording && recordButton.title == "停止" && !recordLabel.isHidden }); step("录制时不能换来源", { [self] in startDemo() }, { [self] in pipe.isRecording })
         step("录制时切换模式", wait: 0.6, { press("w"); press("5") }, { [self] in o.ratio == .oneToTwo && pipe.isRecording })
         step("R 停止录制", wait: 2, { press("r") }, { [self] in !pipe.isRecording && !saving && message.stringValue.hasPrefix("已保存") })
-        step("回放刚才的录制", wait: 1.5, { [self] in folder = newest(); if let f = folder { made.append(f); openRecording(f) } }, { [self] in playback != nil && status == .running && !seekPlate.isHidden })
+        step("回放刚才的录制", wait: 1.5, { [self] in folder = newest(); if let f = folder { made.append(f); openRecording(f) } }, { [self] in playback != nil && status == .running && !seekPlate.isHidden && pipe.currentStats.dancers == 2 })      // 两位舞者都定下来再往下，后面要在暂停时看拼接
         step("空格 暂停", wait: 0.4, { press(" ", 49) }, { [self] in playback?.isPaused == true }); step("→ 下一帧", wait: 0.4, { [self] in at = slider.doubleValue; press("", 124) }, { [self] in slider.doubleValue > at && slider.doubleValue < at + 0.2 }); step("← 上一帧", wait: 0.4, { [self] in at = slider.doubleValue; press("", 123) }, { [self] in slider.doubleValue < at && slider.doubleValue > at - 0.2 })
         step("暂停时换模式", wait: 0.5, { press("2"); press("e") }, { [self] in o.ratio == .twoToThree && pipe.currentStats.hasSplice && pipe.renderer.compositor.opacity == 1 })
         step("暂停时上下互换，第三个人还在", wait: 0.5, { press("s") }, { [self] in o.upperIsFirst != before.upperIsFirst && pipe.renderer.compositor.drivers.0 == (o.upperIsFirst ? 0 : 1) && pipe.renderer.compositor.opacity == 1 })
         step("拖动进度条", wait: 0.6, { [self] in slider.doubleValue = 1; seek() }, { [self] in abs(slider.doubleValue - 1) < 0.15 }); step("空格 继续", wait: 0.4, { press(" ", 49) }, { [self] in playback?.isPaused == false })
-        step("回放时录制", wait: 1.5, { press("r") }, { [self] in pipe.isRecording }); step("只录骨骼和画面", wait: 1.5, { press("r") }, { [self] in made.append(newest()!); let i = info(made.last); return !pipe.isRecording && i["scope"] as? String == "skeleton" && i["complete"] as? Bool == true })
-        step("回到演示", wait: 2, { [self] in startDemo() }, { [self] in playback == nil && status == .running && seekPlate.isHidden && pipe.currentStats.people == 2 })
+        step("回放时录制", wait: 1.5, { press("r") }, { [self] in pipe.isRecording }); step("只录骨骼和画面", wait: 1.5, { press("r") }, { [self] in if let n = newest(), n != made.last { made.append(n) }; let i = info(made.last); return !pipe.isRecording && i["scope"] as? String == "skeleton" && i["complete"] as? Bool == true })
+        step("回到演示", wait: 2, { [self] in startDemo() }, { [self] in playback == nil && status == .running && seekPlate.isHidden && pipe.currentStats.dancers == 2 })
 
         // 教程：打开、点下一步走完、恢复原来的设置；看到一半打开别的画面就收起来
         var was = pipe.options
@@ -663,24 +663,29 @@ extension AppController {
         step("再按一次 Esc 才跳过教程", wait: 0.3, { press("", 53) }, { [self] in tutorial == nil })
         step("教程看到一半去回放", wait: 1.5, { [self] in startTutorial(); openRecording(folder!) }, { [self] in tutorial == nil && playback != nil && status == .running })
         step("回放时看教程，看完接着回放", wait: 2, { [self] in startTutorial(); for _ in 0..<10 { press("", 36) } }, { [self] in tutorial == nil && playback?.folder == folder && status == .running })
-        step("再回到演示", wait: 2, { [self] in startDemo() }, { [self] in playback == nil && status == .running && pipe.currentStats.people == 2 })
+        step("再回到演示", wait: 2, { [self] in startDemo() }, { [self] in playback == nil && status == .running && pipe.currentStats.dancers == 2 })
 
         step("再录一段，不等保存完就退出", wait: 2, { press("r") }, { [self] in pipe.isRecording })
 
         func run(_ i: Int) {
             guard i < steps.count else {
+                let q = pipe.currentStats, v = ProcessInfo.processInfo.operatingSystemVersion
+                log += String(format: "　macOS %d.%d.%d，%@，每秒 %.1f 张，认人 %.1f 毫秒，画图 %.1f 毫秒\n", v.majorVersion, v.minorVersion, v.patchVersion, GPU.shared.device.name, q.fps, q.visionMs, q.gpuMs)
                 press("r"); made.append(newest()!)                // 退出后由 tools/test-mac.py --app 检查这一份是否完整
                 log += bad == 0 ? "全部 \(steps.count) 项正常\n" : "\(bad) 项不对，共 \(steps.count) 项\n"; for f in made { log += "测试录制：\(f.path)\n" }
                 try? log.write(toFile: dir + "/drive.txt", atomically: true, encoding: .utf8)
                 u.setPersistentDomain(saved ?? [:], forName: id); u.synchronize()
                 NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0); return
             }
-            let (n, wait, go, ok) = steps[i]; go()
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [self] in
-                refresh(); let good = ok(); if !good { bad += 1 }
-                log += "\(good ? "✓" : "✗") \(n)\(good ? "" : "　现在：\(o.ratio.title) 上身=\(o.upperIsFirst) 视图\(o.mode.rawValue) 火柴人\(o.skeleton) 镜像\(o.flip) 微调\(pipe.renderer.compositor.splicer.nudge) \(pipe.currentStats.people)人 发送\(sending):\(target.port) 录制\(pipe.isRecording) 提示“\(message.stringValue)” 进度\(slider.doubleValue) 来源\(status)")\n"
+            let (n, wait, go, ok) = steps[i], start = CACurrentMediaTime(); go()
+            func look() {
+                refresh(); let good = ok(), late = CACurrentMediaTime() - start - wait
+                if !good && late < 5 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: look); return }      // 慢的电脑再等等，最多 5 秒
+                if !good { bad += 1 }
+                log += "\(good ? "✓" : "✗") \(n)\(good ? late > 0.5 ? String(format: "（慢了 %.1f 秒）", late) : "" : "　现在：\(o.ratio.title) 上身=\(o.upperIsFirst) 视图\(o.mode.rawValue) 火柴人\(o.skeleton) 镜像\(o.flip) 微调\(pipe.renderer.compositor.splicer.nudge) \(pipe.currentStats.people)人 发送\(sending):\(target.port) 录制\(pipe.isRecording) 提示“\(message.stringValue)” 进度\(slider.doubleValue) 来源\(status)")\n"
                 run(i + 1)
             }
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: look)
         }
         run(0)
     }

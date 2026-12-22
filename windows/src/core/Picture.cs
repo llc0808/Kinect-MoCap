@@ -18,6 +18,8 @@ namespace KinectMoCap
         public Func<string, LabelImage> Label;
         /// 上一帧画了多久
         public double Milliseconds { get; private set; }
+        /// 这种画面用不用得到彩色照片（三维里的点用它上色）
+        public static bool UsesColor(ViewMode m) => m == ViewMode.Overview || m == ViewMode.Color || m == ViewMode.Cloud;
         /// 最多同时用几个线程画
         public int Threads { get { return options.MaxDegreeOfParallelism; } set { options.MaxDegreeOfParallelism = Math.Max(1, value); } }
 

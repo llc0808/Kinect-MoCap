@@ -147,7 +147,7 @@ namespace KinectMoCap
         void StartDemo()
         {
             if (!Leave()) return;
-            kinect = null; playback = null; engine.Use(new DemoSource()); Refresh();
+            kinect = null; playback = null; engine.Use(new DemoSource { NeedsColor = () => Picture.UsesColor(engine.Options.Mode) }); Refresh();
         }
         bool Leave()
         {

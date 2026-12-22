@@ -55,6 +55,8 @@ namespace KinectMoCap
         public Action<Frame> OnFrame { get; set; }
         public Action<SourceStatus> OnStatus { get; set; }
         public IRawSink Sink { get; set; }
+        /// 现在要不要显示彩色照片。用不到、也没有在录制时，每 6 张才画一张（认衣服颜色够用了），慢的电脑上演示能快一倍
+        public Func<bool> NeedsColor = () => true;
 
         /// 每秒 30 帧。停止后可以再启动，动作接着上次的往下走
         public void Start()
@@ -89,10 +91,10 @@ namespace KinectMoCap
                 Frame f = null;
                 try
                 {
-                    f = Make(next++);
+                    int n = next++; f = Make(n, 0, Sink != null || NeedsColor() || n % 6 == 0);
                     if (!told) { told = true; Tell(new SourceStatus(SourceState.Running)); }
                     var sink = Sink;
-                    if (sink != null)
+                    if (sink != null && f.Color != null)                 // 没有彩色的这一张是开始录制以前画的，从下一张录起
                     {
                         var m = new RawMeta { Ticks = f.ColorTicks, Sequence = (uint)f.Index, Time = f.Time, Exposure = f.Exposure, Gain = f.Gain, Gamma = f.Gamma };
                         sink.Color(f.Color, m);
@@ -115,7 +117,7 @@ namespace KinectMoCap
         void Tell(SourceStatus s) { var tell = OnStatus; if (tell != null) tell(s); }
 
         /// 第 n 帧（时刻 n/30 秒）。threads：用几个线程画，0 = 能用多少用多少。播放线程以外调用时（测试、教程截图）不要同时 Start
-        public Frame Make(int n, int threads = 0)
+        public Frame Make(int n, int threads = 0, bool color = true)
         {
             float t = n / 30f;
             var joints = new[] { Pose(0, t), Pose(1, t) };
@@ -130,13 +132,13 @@ namespace KinectMoCap
             {
                 Prepare(joints, t);
                 var po = new ParallelOptions { MaxDegreeOfParallelism = threads > 0 ? threads : -1 };
-                Parallel.For(0, 36 + 8, po, k =>
+                Parallel.For(color ? 0 : 36, 36 + 8, po, k =>
                 {
                     if (k < 36) dm_body(scene, k * 15, k * 15 + 15, half);
                     else dm_depth(scene, (k - 36) * 53, (k - 35) * 53, roomZ, f.Depth, f.Infrared, f.BodyIndex);
                 });
-                f.Color = ColorImage.Rent();
-                Parallel.For(0, 18, po, k => dm_color(scene, k * 60, k * 60 + 60, room, half, f.Color.Pixels));
+                if (color) f.Color = ColorImage.Rent();
+                if (color) Parallel.For(0, 18, po, k => dm_color(scene, k * 60, k * 60 + 60, room, half, f.Color.Pixels));
             }
             for (int k = 0; k < 2; k++) f.Bodies.Add(Sdk(k, joints[k], t, f.Depth));
             f.Time = Clock.Now;

@@ -1,7 +1,7 @@
 import Foundation
 import CoreVideo
 
-struct PipelineStats { var fps = 0.0, latencyMs = 0.0, visionMs = 0.0, gpuMs = 0.0, people = 0, hasSplice = false, skipped = 0, colorFPS = 0.0, exposure: Float = 0 }
+struct PipelineStats { var fps = 0.0, latencyMs = 0.0, visionMs = 0.0, gpuMs = 0.0, people = 0, dancers = 0, hasSplice = false, skipped = 0, colorFPS = 0.0, exposure: Float = 0 }
 
 /// 传感器 → 识别 → 合成 → 显示 / 录制。处理线程只取最新一帧，忙不过来就跳帧，画面不会越来越滞后。
 final class Pipeline {
@@ -80,7 +80,7 @@ final class Pipeline {
         lock.lock()
         stats.fps = times.count > 2 ? Double(times.count - 1) / max(1e-3, now - times[0]) : 0
         stats.latencyMs = (now - f.hostTime) * 1000; stats.visionMs = t.visionMs
-        stats.people = t.bodies.count; stats.exposure = f.exposure
+        stats.people = t.bodies.count; stats.dancers = (0..<2).filter { t.slot($0) != nil }.count; stats.exposure = f.exposure
         lock.unlock()
     }
 
