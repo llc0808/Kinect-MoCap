@@ -1,0 +1,3 @@
+模式 1:1 舞者数 1 → 自己的 [true, false] 共同 false 控制者 0 1
+模式 1:2 舞者数 1 → 自己的 [true, false] 共同 true 控制者 0 0
+模式 2:3 舞者数 1 → 自己的 [true, false] 共同 false 控制者 0 1

@@ -1,0 +1,135 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 0d91245..b2914c5 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -526,8 +526,17 @@ IF(APPLE AND ENABLE_METAL)
+       PROPERTIES COMPILE_FLAGS "-x objective-c++ -fobjc-arc"
+     )
+   ELSE()
+-    SET(HAVE_Metal "no (metal compiler not usable; install full Xcode and the Metal Toolchain)")
+-    MESSAGE(STATUS "Metal shader compiler not usable (requires full Xcode; on Xcode 26+ also run 'xcodebuild -downloadComponent MetalToolchain') — Metal depth processing disabled")
++    # Kinect-MoCap patch: without the offline compiler, embed the shader source
++    # and let the driver compile it at run time (newLibraryWithSource).
++    SET(LIBFREENECT2_WITH_METAL_SUPPORT 1)
++    SET(HAVE_Metal "yes (shader compiled at run time)")
++    ADD_CUSTOM_TARGET(MetalShaders)
++    LIST(APPEND SOURCES src/metal_depth_packet_processor.mm)
++    LIST(APPEND RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/metal_depth_packet_processor.metal)
++    LIST(APPEND LIBRARIES "-framework Metal" "-framework Foundation")
++    SET_SOURCE_FILES_PROPERTIES(src/metal_depth_packet_processor.mm
++      PROPERTIES COMPILE_FLAGS "-x objective-c++ -fobjc-arc"
++    )
+   ENDIF()
+ ENDIF(APPLE AND ENABLE_METAL)
+ 
+diff --git a/include/libfreenect2/packet_pipeline.h b/include/libfreenect2/packet_pipeline.h
+index d3002ed..513b7ce 100644
+--- a/include/libfreenect2/packet_pipeline.h
++++ b/include/libfreenect2/packet_pipeline.h
+@@ -226,6 +226,15 @@ public:
+   explicit MetalPacketPipeline(const PacketPipelineConfig& config, const int deviceId = -1);
+   virtual ~MetalPacketPipeline();
+ };
++
++/** Kinect-MoCap patch: depth decoded with Metal, colour handed over as the
++ * camera's original JPEG (Frame::Raw) so it can be recorded losslessly. */
++class LIBFREENECT2_API MetalDepthJpegColorPacketPipeline : public PacketPipeline
++{
++public:
++  MetalDepthJpegColorPacketPipeline();
++  virtual ~MetalDepthJpegColorPacketPipeline();
++};
+ #endif // LIBFREENECT2_WITH_METAL_SUPPORT
+ 
+ ///@}
+diff --git a/src/metal_depth_packet_processor.mm b/src/metal_depth_packet_processor.mm
+index bf4ca5a..67a902d 100644
+--- a/src/metal_depth_packet_processor.mm
++++ b/src/metal_depth_packet_processor.mm
+@@ -345,6 +345,16 @@ void newDepthFrame()
+       LOG_ERROR << "MetalDepthPacketProcessor: failed to load embedded Metal library: "
+                 << errorText(error);
+     }
++    else if(loadResource("metal_depth_packet_processor.metal", &data, &length))
++    {
++      /* Kinect-MoCap patch: built without the offline Metal compiler. */
++      NSString *source = [[NSString alloc] initWithBytes:data length:length encoding:NSUTF8StringEncoding];
++      lib = [device newLibraryWithSource:source options:nil error:&error];
++      if(lib)
++        return lib;
++      LOG_ERROR << "MetalDepthPacketProcessor: failed to compile embedded Metal source: "
++                << errorText(error);
++    }
+     else
+     {
+       LOG_ERROR << "MetalDepthPacketProcessor: embedded Metal library resource not found.";
+diff --git a/src/packet_pipeline.cpp b/src/packet_pipeline.cpp
+index adab993..98f297f 100644
+--- a/src/packet_pipeline.cpp
++++ b/src/packet_pipeline.cpp
+@@ -369,6 +369,13 @@ MetalPacketPipeline::MetalPacketPipeline(const PacketPipelineConfig &config, con
+ }
+ 
+ MetalPacketPipeline::~MetalPacketPipeline() { }
++
++MetalDepthJpegColorPacketPipeline::MetalDepthJpegColorPacketPipeline() : PacketPipeline("metal+jpeg")
++{
++  comp_->initialize(new DumpRgbPacketProcessor(), new MetalDepthPacketProcessor(-1));
++}
++
++MetalDepthJpegColorPacketPipeline::~MetalDepthJpegColorPacketPipeline() { }
+ #endif // LIBFREENECT2_WITH_METAL_SUPPORT
+ 
+ DumpPacketPipeline::DumpPacketPipeline() : PacketPipeline("dump")
+diff --git a/src/usb_control.cpp b/src/usb_control.cpp
+index fb16b73..d3d530a 100644
+--- a/src/usb_control.cpp
++++ b/src/usb_control.cpp
+@@ -26,6 +26,9 @@
+ 
+ /** @file usb_control.cpp USB control using libusb. */
+ 
++#ifdef __APPLE__
++#include <unistd.h>
++#endif
+ #include <libfreenect2/protocol/usb_control.h>
+ #include <libfreenect2/logging.h>
+ #include <libfreenect2/usb/error.h>
+@@ -227,7 +230,20 @@ UsbControl::ResultCode UsbControl::claimInterfaces()
+   for (size_t i = 0; i < sizeof(interface_ids) / sizeof(interface_ids[0]); ++i)
+   {
+     const int interface_id = interface_ids[i];
+-    const int driver_active = libusb_kernel_driver_active(handle_, interface_id);
++    int driver_active = libusb_kernel_driver_active(handle_, interface_id);
++#ifdef __APPLE__
++    // Kinect-MoCap patch: libusb reports "driver active" whenever anything at all
++    // sits on the interface, and right after the reset that opening performs, other
++    // programs (browsers scanning USB) touch it for a moment. The two video
++    // interfaces are vendor specific and have no macOS driver: wait, then claim.
++    for (int tries = 0; driver_active == 1 && tries < 30; ++tries)
++    {
++      usleep(100 * 1000);
++      driver_active = libusb_kernel_driver_active(handle_, interface_id);
++    }
++    if (driver_active == 1)
++      driver_active = 0;
++#endif
+     if (driver_active == 1)
+     {
+       LOG_ERROR << "cannot claim Kinect " << interface_names[i] << " interface " << interface_id
+@@ -242,7 +258,14 @@ UsbControl::ResultCode UsbControl::claimInterfaces()
+                   << usb::formatLibusbError(driver_active);
+     }
+ 
+-    const int result = libusb_claim_interface(handle_, interface_id);
++    int result = libusb_claim_interface(handle_, interface_id);
++#ifdef __APPLE__
++    for (int tries = 0; (result == LIBUSB_ERROR_ACCESS || result == LIBUSB_ERROR_BUSY) && tries < 20; ++tries)
++    {
++      usleep(100 * 1000);
++      result = libusb_claim_interface(handle_, interface_id);
++    }
++#endif
+     if (result != LIBUSB_SUCCESS)
+     {
+       LOG_ERROR << "failed to claim Kinect " << interface_names[i] << " interface " << interface_id

@@ -1,0 +1,57 @@
+﻿Kinect 动捕（Windows 版）
+
+这是什么
+  用一台 Xbox Kinect v2 同时捕捉两位舞者的动作。屏幕上有三个火柴人：左边是舞者一，右边是舞者二，
+  中间是两人拼成的一个（一位的上半身配另一位的下半身）。骨架实时发给 TouchDesigner，也可以录下来以后回放。
+
+电脑需要
+  · Windows 10（1903 或更新）或 Windows 11，64 位，Intel 或 AMD 处理器。骁龙（ARM）处理器装不了 Kinect 驱动，不能用
+  · 支持 DirectX 11 的显卡（近十年的电脑一般都有）
+  · 一个 USB 3.0 接口（蓝色的，或旁边印着 SS）。直接插在电脑上，不要经过扩展坞、USB 集线器或延长线。
+    电脑只有椭圆形的小口（USB-C）时，买一个“USB-C 转 USB-A”转接头，要写着 USB 3.0 或更高的，USB 2.0 的不行
+  · Kinect 适配器（Kinect Adapter for Windows），电源要插上
+  没有 Kinect 或没装驱动也能打开程序，看演示、回放以前的录制。
+
+新版本和说明
+  https://github.com/llc0808/Kinect-MoCap
+
+怎么开始
+  1. 拿到的是压缩包（.zip）时：在它上面点右键，选“全部解压缩”。以后都从解压出来的文件夹里打开。
+  2. 把整个 KinectMoCap 文件夹放在电脑上任何地方（比如桌面），不要只拷 KinectMoCap.exe 一个文件。
+  3. 装 Kinect 驱动：Kinect for Windows SDK 2.0，官方下载页 https://www.microsoft.com/en-us/download/details.aspx?id=44561
+     装完重启电脑，再插 Kinect。第一次插上，Windows 要一两分钟才能装好。
+  4. 双击带图标的 KinectMoCap。
+     第一次打开会自动开始教程，跟着点就行。
+
+打不开的时候
+  · “Windows 已保护你的电脑”：点“更多信息”，再点“仍要运行”。这是因为程序没有向微软买签名，不是病毒。
+  · “智能应用控制已阻止…”，而且没有“仍要运行”：这台电脑不允许没有签名的程序。不建议为了这个程序关掉
+    “智能应用控制”，关掉以后可能要重装 Windows 才能再打开。请换一台电脑。
+  · 公司或学校的电脑可能不让运行，请找管理员。
+
+连接 TouchDesigner
+  还没有 TouchDesigner：在 derivative.ca 下载安装，第一次打开时注册一个免费账号，领免费的 Non-Commercial 许可
+  （只能用在不收费的场合，画面最大 1280×1280）。
+  点程序的菜单 TouchDesigner → 复制搭建命令，到 TouchDesigner 里打开 Dialogs → Textport。它左上角的小按钮要显示 Py
+  （显示 T 时点一下它），然后粘贴，回车，三个火柴人就搭好了（用的是这个文件夹里的 avatars.py，所以别把它删掉）。
+  TouchDesigner 在另一台电脑上时：
+  · 把 KinectMoCap 文件夹也拷到那台电脑，在那边打开程序，照上面搭好三个火柴人，然后把那边的程序关掉。
+    （那台是 Mac 时用“Kinect 动捕.app”；已经有存好的 .toe 工程时，拷过去直接打开就行。）
+  · 两台电脑连同一个网络。在这台电脑点菜单 TouchDesigner → 接收地址和端口，填那台电脑的地址，
+    它会写在 TouchDesigner 的画面上。
+  · 那台电脑弹出防火墙提示时，允许 TouchDesigner。
+  · 还是收不到：在那台电脑的 设置 → 网络和 Internet → 现在连着的网络 里，把“网络配置文件类型”改成“专用网络”。
+
+录制放在哪里
+  默认在“视频”文件夹里的 Kinect-MoCap 文件夹（程序旁边或往上两层有 recordings 文件夹时就存在那里），
+  每录一次多一个以日期时间命名的文件夹。一分钟大约 2 GB，请留够硬盘空间。没有录声音。
+  点菜单 文件 → 打开录制所在的文件夹 就能找到。把录制文件夹拖进程序窗口就能回放。
+  想录到 U 盘或移动硬盘：格式要是 exFAT 或 NTFS。FAT32 格式一个文件最大 4 GB，录五分钟就满，所以程序不会往那里录。
+
+检查程序（自检）
+  运行  KinectMoCap.exe --selftest  ，大约两三分钟，这段时间不要碰键盘和鼠标。等它自己关掉，
+  再看文件夹  %LOCALAPPDATA%\Kinect-MoCap ：结果在 自检结果.txt ，旁边是截图和一段测试视频。
+  程序出过的错记在同一个文件夹的 出错记录.txt 里。截图可能拍到房间里的人，不要传到网上。
+
+许可
+  可以免费使用。许可证在 licenses 文件夹里。

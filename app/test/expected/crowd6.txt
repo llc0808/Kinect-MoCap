@@ -1,0 +1,1 @@
+people 6 bodies/frame histogram [2, 0, 0, 0, 0, 0, 118, 0] swaps 0 ids used 6 joints per body 25.0 ms median … p95 …, chest err median 3.0 cm

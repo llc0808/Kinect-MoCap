@@ -1,0 +1,92 @@
+# 把发布出去的下载包拿到 GitHub 的云端电脑上打开，各跑一遍自检。云端电脑上没有 Kinect。
+# 在 Actions 页面手动运行，填要检查的版本。
+name: 自检
+run-name: 自检 ${{ inputs.tag }}
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要检查的版本，例如 v0.9.0
+        required: true
+permissions:
+  contents: read
+env:
+  TAG: ${{ inputs.tag }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  windows:
+    name: Windows（${{ matrix.os }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]          # 最后一个是真的 Windows 11，程序在上面模拟运行
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: 下载并解压
+        shell: pwsh
+        run: |
+          gh release download $env:TAG --pattern Kinect-MoCap-Windows.zip
+          Expand-Archive Kinect-MoCap-Windows.zip -DestinationPath app
+          # 云端的 Windows Server 默认没有媒体功能，没有它存不了视频；屏幕只有 1024x768，换成常见的大小
+          if ((Get-CimInstance Win32_OperatingSystem).ProductType -ne 1) { Install-WindowsFeature Server-Media-Foundation | Out-String }
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "换不了屏幕大小：$_" }
+          Get-CimInstance Win32_VideoController | Select-Object Name, CurrentHorizontalResolution, CurrentVerticalResolution | Out-String
+      - name: 用 Windows 自带的杀毒软件查一遍
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "$PWD\app" -DisableRemediation
+          "退出码 $LASTEXITCODE（0 = 没有发现问题）"
+      - name: 自检
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $exe = (Get-ChildItem app -Recurse -Filter KinectMoCap.exe | Select-Object -First 1).FullName
+          $out = "$env:LOCALAPPDATA\Kinect-MoCap"
+          $p = Start-Process $exe -ArgumentList '--selftest' -PassThru
+          $null = $p.Handle          # 不先取一下，结束后读不到退出码
+          if (-not $p.WaitForExit(480000)) { $p.Kill(); "八分钟还没有结束"; $late = $true }
+          foreach ($f in '自检结果.txt', '出错记录.txt') { if (Test-Path "$out\$f") { "──── $f"; Get-Content "$out\$f" -Encoding UTF8 } }
+          if ($late -or -not (Test-Path "$out\自检结果.txt")) { exit 1 }
+          $text = @(Get-Content "$out\自检结果.txt" -Encoding UTF8)
+          if ($text[0] -notmatch '共 \d+ 项') { "──── 自检没有做完，退出码 $($p.ExitCode)"; exit 1 }
+          # 没有 Kinect，这一行一定不通过；别的都要通过
+          $bad = $text | Where-Object { $_ -match '^\s*✗' -and $_ -notmatch 'Kinect 没有连上' }
+          if ($bad) { "──── 没有通过的"; $bad; exit 1 }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: ${{ matrix.os }}
+          path: ~/AppData/Local/Kinect-MoCap
+
+  mac:
+    name: Mac（${{ matrix.os }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]          # macOS 14 的云端电脑 2026 年 11 月停用了
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: 下载并解压
+        run: |
+          gh release download "$TAG" --pattern Kinect-MoCap-Mac.zip
+          ditto -x -k Kinect-MoCap-Mac.zip app
+          codesign --verify --deep --strict "app/Kinect 动捕.app"
+          sw_vers; sysctl -n machdep.cpu.brand_string; system_profiler SPDisplaysDataType | grep -E "Chipset|Metal" || true
+      - name: 自检
+        run: |
+          mkdir out
+          perl -e 'alarm 480; exec @ARGV' "app/Kinect 动捕.app/Contents/MacOS/KinectMoCap" --demo --check "$PWD/out" --drive || echo "退出码 $?"
+          cat out/drive.txt
+          grep -q "项正常" out/drive.txt && ! grep -E '^\s*✗' out/drive.txt
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: ${{ matrix.os }}
+          path: |
+            out/*.txt
+            out/*.png

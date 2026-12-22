@@ -1,0 +1,22 @@
+Kinect 动捕 (Kinect-MoCap)
+Copyright (c) 2026 llc0808
+
+你可以免费下载、安装和运行这个程序，可以阅读它的源代码，可以为自己使用而修改它，
+也可以为了调试这些修改而做反向工程。其他权利保留。
+
+程序按原样提供，不作任何明示或暗示的保证。在法律允许的范围内，作者不对使用它造成的
+任何损失负责。
+
+里面用到的第三方组件不受上面这些条款限制，各按自己的许可证使用，见 THIRD_PARTY.md。
+
+----------------------------------------------------------------------------------------
+
+You may download, install and run this software free of charge, read its source code,
+modify it for your own use, and reverse engineer it to debug such modifications.
+All other rights are reserved.
+
+The software is provided "as is", without warranty of any kind, express or implied. To the
+extent permitted by law, the author is not liable for any damage arising from its use.
+
+Third-party components are not restricted by the terms above; each is used under its own
+licence, see THIRD_PARTY.md.

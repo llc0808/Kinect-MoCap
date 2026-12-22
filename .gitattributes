@@ -1,0 +1,9 @@
+# 文件原样保存，不转换换行：Windows 的说明和清单要 CRLF，脚本要 LF
+* -text
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.gz binary
+vendor/** linguist-vendored

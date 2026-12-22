@@ -1,0 +1,27 @@
+# 真人画面、传感器序列号，不能公开：放在哪一层都不提交
+recordings/
+calibration/
+calibration.json
+sdk_calibration.json
+session.json
+sdk_bodies.jsonl
+bodies.jsonl
+bodies.csv
+*.mjpg
+*.u16
+bodyindex.z
+画面.mp4
+自检*.png
+/tools/compare/labels/
+
+# 构建出来的；成品在 Releases 页面下载
+/Kinect 动捕.app/
+/windows/KinectMoCap/
+/windows/KinectMoCap.zip
+/vendor/lib/
+/vendor/include/
+__pycache__/
+
+# macOS
+.DS_Store
+._*

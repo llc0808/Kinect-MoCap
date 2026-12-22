@@ -1,0 +1,26 @@
+name: 遇到问题 / 自检结果
+description: 程序打不开、画面不对，或者想把 Windows 自检结果发上来
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **不要上传有人出现的画面，也不要上传整个录制文件夹**：里面有真人画面和 Kinect 的序列号。
+        文字里如果带着你的电脑用户名，不想公开就先改掉。
+  - type: dropdown
+    attributes:
+      label: 哪个程序
+      options: [Mac 版, Windows 版, TouchDesigner 里的火柴人]
+    validations: { required: true }
+  - type: textarea
+    attributes:
+      label: 发生了什么
+      description: 做了什么，看到了什么。有提示的话，抄下原文。
+    validations: { required: true }
+  - type: input
+    attributes:
+      label: 电脑
+      description: 系统版本、处理器、显卡，例如 Windows 11 24H2、i7-12700H、RTX 3060
+  - type: textarea
+    attributes:
+      label: 自检结果（Windows 版）
+      description: 自检结果.txt 的全部文字，有 出错记录.txt 的话也贴上。怎么做自检见 docs/windows-selftest.md
