@@ -12,6 +12,7 @@ bodies.csv
 bodyindex.z
 画面.mp4
 自检*.png
+check.png
 /tools/compare/labels/
 
 # 构建出来的；成品在 Releases 页面下载

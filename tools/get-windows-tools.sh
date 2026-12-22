@@ -6,6 +6,7 @@ W="$HOME/Library/Caches/Kinect-MoCap/wintools"; NUGET=https://api.nuget.org/v3-f
 [ "$(uname -sm)" = "Darwin arm64" ] || { echo "这些工具只能在苹果芯片的 Mac 上用" >&2; exit 1; }
 mkdir -p "$W/dl"
 echo "这些工具各有自己的许可证（见 THIRD_PARTY.md），继续下载就表示你同意。不同意请按 Control+C。"
+[ -t 0 ] && read -r -p "按回车继续：" _ || true
 
 # get 放进哪个文件夹 SHA-256 地址
 get() {
