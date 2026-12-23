@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 普通权限运行；按每块屏幕各自的缩放比例清晰显示；系统对话框用新式外观 -->
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
-  <assemblyIdentity version="0.9.0.0" name="KinectMoCap.app" type="win32" processorArchitecture="amd64"/>
+  <assemblyIdentity version="0.9.1.0" name="KinectMoCap.app" type="win32" processorArchitecture="amd64"/>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">

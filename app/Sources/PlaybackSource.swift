@@ -26,6 +26,8 @@ final class PlaybackSource: FrameSource {
     var duration: Double { color.last.map { $0.time - color[0].time } ?? 0 }
     var count: Int { color.count }
     var isPaused: Bool { lock.lock(); defer { lock.unlock() }; return paused }
+    /// 画面上是第几帧
+    var shown: Int { lock.lock(); defer { lock.unlock() }; return max(last, 0) }
 
     init(_ folder: URL) throws {
         self.folder = folder
@@ -65,14 +67,15 @@ final class PlaybackSource: FrameSource {
     func stop() { lock.lock(); running = false; generation += 1; lock.unlock(); q.sync {} }
 
     func togglePause() {
-        lock.lock(); paused.toggle(); let p = paused, i = pos; lock.unlock()
+        // 播放时 pos 已经指着下一帧。暂停时退回画面上的那一帧，之后单步从它算起
+        lock.lock(); paused.toggle(); if paused { pos = max(last, 0) }; let p = paused, i = pos; lock.unlock()
         if !p { restart(at: i) }
     }
     func seek(_ seconds: Double) {
         let t = color[0].time + seconds, i = color.firstIndex { $0.time >= t } ?? color.count - 1
         if isPaused { show(i) } else { restart(at: i) }
     }
-    func step(_ n: Int) { lock.lock(); paused = true; generation += 1; let i = min(max(0, pos + n), color.count - 1); lock.unlock(); show(i) }
+    func step(_ n: Int) { lock.lock(); if !paused { paused = true; pos = max(last, 0) }; generation += 1; let i = min(max(0, pos + n), color.count - 1); lock.unlock(); show(i) }
 
     /// 暂停时显示某一帧。跳到远处的话同一帧多送几次，骨架才稳得下来。
     private func show(_ i: Int) {
@@ -105,7 +108,7 @@ final class PlaybackSource: FrameSource {
         emit(k)
         lock.lock()
         guard g == generation else { lock.unlock(); return }
-        pos = k + 1
+        pos = paused ? k : k + 1
         let end = pos >= color.count
         if end { pos = 0; if loop { base = hostNow() + 0.03 - color[0].time } else { paused = true } }
         lock.unlock()
@@ -143,7 +146,7 @@ final class PlaybackSource: FrameSource {
         guard let f = frame(i) else { return }
         let c = color[i]
         f.hostTime = hostNow(); f.index = served; served += 1
-        f.cut = i < last - 3 || i > last + 15; last = i
+        f.cut = i < last - 3 || i > last + 15; lock.lock(); last = i; lock.unlock()
         onPosition?(c.time - color[0].time)
         onFrame?(f)
     }

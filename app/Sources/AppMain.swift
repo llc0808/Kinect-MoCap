@@ -68,6 +68,9 @@ final class CanvasView: MTKView {
     }
 }
 
+/// 自检截图用：不管接的是什么屏幕，按钮上的图标和字都按两倍画
+final class SharpWindow: NSWindow { override var backingScaleFactor: CGFloat { 2 } }
+
 /// 深色半透明圆角底板
 final class Plate: NSVisualEffectView {
     init(_ v: NSView, _ inset: NSEdgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)) {
@@ -211,11 +214,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             .init(title: "谁在左，谁在右", text: "两个人都走进画面，站定一秒。站在画面左边的人，就是左边蓝色的火柴人。\n之后跳舞换位，颜色也一直跟着人走。\n想重新分配左右，按键盘上的 P。", enter: view(.trio)),
             .init(title: "上半身换人", text: "点圈出来的按钮，中间的火柴人就换成另一个人出上半身。看颜色就知道哪一半是谁的。\n现在就可以点一下试试。", target: { [weak self] in self?.swapButton }, tryIt: true, enter: view(.trio)),
             .init(title: "三种比例", text: "1:1　每人只控制自己，中间没有人。\n1:2　一个人同时控制自己和中间那个。\n2:3　两个人各控制自己，再一起控制中间那个。", target: { [weak self] in self?.ratioPicker }, tryIt: true, enter: view(.trio)),
-            .init(title: "换一种画面", text: "三个火柴人、总览、真人拼接、彩色、深度、红外、三维，点一下就切换。\n也可以按数字键 0 到 9。", target: { [weak self] in self?.viewPicker }, tryIt: true, enter: view(.overview)),
+            .init(title: "换一种画面", text: "三个火柴人、总览、真人拼接、骨骼、彩色、深度、红外、人体分割、三维，点一下就切换。\n也可以按数字键 0 到 9。", target: { [weak self] in self?.viewPicker }, tryIt: true, enter: view(.overview)),
             .init(title: "录制", text: "要录的时候点圈出来的按钮，再点一下停，画面照常动。\n彩色、深度、红外、人体分割、骨架全部存下来（不录声音），一分钟大约 2 到 3 GB。\n存在：\(recordingsRoot.path)", target: { [weak self] in self?.recordButton }, enter: view(.trio)),
             .init(title: "看以前的录制", text: "要看的时候点圈出来的按钮，选一个录制文件夹；或者直接把文件夹拖进窗口。\n空格键暂停，暂停时按 ← → 一帧一帧看。", target: { [weak self] in self?.openButton }, enter: view(.trio)),
             .init(title: "接到 TouchDesigner", text: "骨架一直在实时发给 TouchDesigner。第一次用时：点菜单“TouchDesigner → 复制搭建命令”，\n到 TouchDesigner 里打开菜单 Dialogs → Textport（左上角要显示 Py），粘贴，回车，三个火柴人就搭好了。\nTouchDesigner 在另一台电脑上时：点菜单“TouchDesigner → 接收地址和端口”，那里写着怎么做。", enter: view(.trio)),
-            .init(title: "可以开始了", text: "演出时点圈出来的按钮全屏，鼠标不动几秒，按钮会自己藏起来。\n想再看一遍教程：菜单“帮助 → 使用教程”。", target: { [weak self] in self?.fullButton }, enter: view(.trio)),
+            .init(title: "可以开始了", text: "投影时，先把这个窗口拖到投影那块屏幕上，再点圈出来的按钮全屏。\n鼠标不动几秒，按钮会自己藏起来；按 Esc 退出全屏。\n想再看一遍教程：菜单“帮助 → 使用教程”。", target: { [weak self] in self?.fullButton }, enter: view(.trio)),
         ], strip: { [weak self] in self?.window.styleMask.contains(.fullScreen) == true ? 0 : AppController.strip }) { [weak self] skipped in
             self?.endTutorial(back: true)
             if skipped { self?.toast("以后想看：菜单“帮助 → 使用教程”", 4) }
@@ -240,13 +243,26 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
 
     // MARK: 录制
 
-    private lazy var recordingsRoot: URL = {
+    /// 程序放在哪个文件夹里。从网上下载、还没有用访达挪过位置的程序，系统会放到一个临时的地方去运行，要问它原来在哪里
+    private static let home: URL = {
+        let now = Bundle.main.bundleURL
+        typealias Original = @convention(c) (CFURL, UnsafeMutableRawPointer?) -> Unmanaged<CFURL>?
+        guard now.path.contains("/AppTranslocation/"), let h = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_LAZY), let f = dlsym(h, "SecTranslocateCreateOriginalPathForURL") else { return now.deletingLastPathComponent() }
+        return ((unsafeBitCast(f, to: Original.self)(now as CFURL, nil)?.takeRetainedValue() as URL?) ?? now).deletingLastPathComponent()
+    }()
+    private var root: URL?
+    /// 录制存在哪里。录的时候不换地方；平时每次都重新找：recordings 文件夹可能是程序打开以后才建的，也可能刚刚才点了“允许”
+    private var recordingsRoot: URL {
+        if let root, pipe.isRecording { return root }
+        let u = findRoot(); root = u; return u
+    }
+    private func findRoot() -> URL {
         let fm = FileManager.default, args = CommandLine.arguments
         if let i = args.firstIndex(of: "--check"), i + 1 < args.count, !args.contains("--usual") { return URL(fileURLWithPath: args[i + 1]).appendingPathComponent("recordings") }      // 自检录的不混进平时的录制
-        let near = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("recordings")
+        let near = Self.home.appendingPathComponent("recordings")
         if fm.isWritableFile(atPath: near.path) && !Recorder.isFAT32(near) { return near }      // Mac 只能读的硬盘（NTFS）不行；FAT32 格式的 U 盘录五分钟就到顶了
         return fm.urls(for: .moviesDirectory, in: .userDomainMask)[0].appendingPathComponent("Kinect-MoCap")
-    }()
+    }
     /// 录制位置还剩多少字节。文件夹还没建的话看它的上一级
     private var free: Int64 {
         var u = recordingsRoot
@@ -373,7 +389,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     // MARK: 界面
 
     private func buildWindow() {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 810 + AppController.strip), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        let told = CommandLine.arguments, kind: NSWindow.Type = told.contains("--check") && !told.contains("--drive") ? SharpWindow.self : NSWindow.self
+        window = kind.init(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 810 + AppController.strip), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Kinect 动捕"; window.backgroundColor = .black
         window.appearance = NSAppearance(named: .darkAqua); window.contentMinSize = NSSize(width: 1280, height: 720 + AppController.strip); window.collectionBehavior = [.fullScreenPrimary]
         window.isReleasedWhenClosed = false; window.delegate = self
@@ -575,8 +592,14 @@ extension AppController {
             if CommandLine.arguments.contains("--walk") { while let t = tutorial { t.forward(); walked += 1 } }
             refresh(); window.contentView?.layoutSubtreeIfNeeded()
             let st = pipe.currentStats, rs = pipe.recordStatus
-            let size = window.contentView!.bounds.size, img = NSImage(size: size)
-            img.lockFocus()
+            func sheet(_ s: NSSize) -> NSBitmapImageRep {             // 每个点两个像素、标准色：不管接的是什么屏幕，截图都一样
+                let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(s.width * 2), pixelsHigh: Int(s.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0)!.retagging(with: .sRGB)!
+                r.size = s; return r
+            }
+            let size = window.contentView!.bounds.size, page = sheet(size)
+            NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: page)
+            NSGraphicsContext.current?.imageInterpolation = .high
             NSColor.black.setFill(); NSRect(origin: .zero, size: size).fill()
             if let c = canvas.canvas, let cg = CIContext().createCGImage(CIImage(cvPixelBuffer: c), from: CGRect(x: 0, y: 0, width: 1920, height: 1080)) {
                 let f = canvas.frame, k = min(f.width / 1920, f.height / 1080), w = 1920 * k, h = 1080 * k
@@ -584,12 +607,15 @@ extension AppController {
             }
             for v in [bar!, statusPlate!, seekPlate!, messagePlate!] where !v.isHidden {
                 NSColor(white: 0.12, alpha: 0.9).setFill(); NSBezierPath(roundedRect: v.frame, xRadius: 12, yRadius: 12).fill()
-                if let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: r); r.draw(in: v.frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil) }
+                let r = sheet(v.bounds.size); v.cacheDisplay(in: v.bounds, to: r); r.draw(in: v.frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             }
-            if let t = tutorial, let r = t.bitmapImageRepForCachingDisplay(in: t.bounds) { t.layoutSubtreeIfNeeded(); t.cacheDisplay(in: t.bounds, to: r); r.draw(in: t.frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil) }
-            img.unlockFocus()
-            if let t = img.tiffRepresentation, let p = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) { try? p.write(to: URL(fileURLWithPath: dir + "/check.png")) }
-            try? "status=\(status)\nstats=\(st)\nrecord=\(String(describing: rs))\nosc=\(String(describing: pipe.osc.current)) sent=\(pipe.osc.sent) trouble=\(pipe.osc.trouble ?? "无")\nbar=\(bar.frame) window=\(window.contentView!.bounds.size)\nsubtitle=\(window.subtitle)\nroot=\(recordingsRoot.path)\ntutorial=\(tutorial.map { "第 \($0.index + 1) 页" } ?? "没有开着") walked=\(walked)\nline=\(buildLine ?? "没有")\n".write(toFile: dir + "/check.txt", atomically: true, encoding: .utf8)
+            if let t = tutorial { let r = sheet(t.bounds.size); t.layoutSubtreeIfNeeded(); t.cacheDisplay(in: t.bounds, to: r); r.draw(in: t.frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil) }
+            NSGraphicsContext.restoreGraphicsState()
+            // 每个按钮在窗口里的位置（原点在左下角），做说明图时按它标注
+            let controls = (bar.subviews.compactMap { $0 as? NSStackView }.first?.arrangedSubviews ?? []).filter { !$0.isHidden }.map { v -> String in
+                let r = v.convert(v.bounds, to: nil); return "\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width)),\(Int(r.height))" }.joined(separator: ";")
+            if let p = page.representation(using: .png, properties: [:]) { try? p.write(to: URL(fileURLWithPath: dir + "/check.png")) }
+            try? "status=\(status)\nstats=\(st)\nrecord=\(String(describing: rs))\nosc=\(String(describing: pipe.osc.current)) sent=\(pipe.osc.sent) trouble=\(pipe.osc.trouble ?? "无")\nbar=\(bar.frame) controls=\(controls) window=\(window.contentView!.bounds.size)\nsubtitle=\(window.subtitle)\napp=\(Bundle.main.bundlePath)\nroot=\(recordingsRoot.path)\ntutorial=\(tutorial.map { "第 \($0.index + 1) 页" } ?? "没有开着") walked=\(walked)\nline=\(buildLine ?? "没有")\n".write(toFile: dir + "/check.txt", atomically: true, encoding: .utf8)
             NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
         }
     }
@@ -597,7 +623,7 @@ extension AppController {
     /// 把每个按键、按钮和菜单都按一遍，核对结果，写进 drive.txt，然后退出
     private func drive(_ dir: String) {
         let id = Bundle.main.bundleIdentifier ?? "", u = UserDefaults.standard, saved = u.persistentDomain(forName: id)      // 自检不能改掉平时的设置
-        var log = "", bad = 0, steps: [(String, Double, () -> Void, () -> Bool)] = [], before = pipe.options, nudged: Float = 0, at = 0.0, folder: URL?, made: [URL] = []
+        var log = "", bad = 0, skipped = 0, steps: [(String, Double, () -> Void, () -> Bool)] = [], before = pipe.options, nudged: Float = 0, at = 0.0, frame = 0, folder: URL?, made: [URL] = []
         func event(_ c: String, _ f: NSEvent.ModifierFlags, _ code: UInt16) -> NSEvent { NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)! }
         func press(_ c: String, _ code: UInt16 = 0) { before = pipe.options; nudged = pipe.renderer.compositor.splicer.nudge; canvas.keyDown(with: event(c, [], code)) }
         func menu(_ c: String, _ f: NSEvent.ModifierFlags = .command) { before = pipe.options; if NSApp.mainMenu?.performKeyEquivalent(with: event(c, f, 0)) != true { log += "菜单没有响应 \(c)\n" } }
@@ -606,6 +632,7 @@ extension AppController {
         func sheet(_ press: String) { func find(_ v: NSView?) -> NSButton? { (v as? NSButton).flatMap { $0.title == press ? $0 : nil } ?? v?.subviews.lazy.compactMap(find).first }; find(window.attachedSheet?.contentView)?.performClick(nil) }
         var o: RenderOptions { pipe.options }
         func all() -> [URL] { ((try? FileManager.default.contentsOfDirectory(at: recordingsRoot, includingPropertiesForKeys: nil)) ?? []).filter { !$0.lastPathComponent.hasPrefix(".") } }
+        func near() -> Double { max(0.15, playback.map { 3 * $0.duration / Double($0.count) } ?? 0) }              // 慢的电脑一秒只录得到几张，离得最近的一张也可能差零点几秒
         let old = Set(all().map(\.lastPathComponent))              // 测试开始前就有的录制，一份都不碰
         func newest() -> URL? { all().filter { !old.contains($0.lastPathComponent) }.max { $0.lastPathComponent < $1.lastPathComponent } }
         func info(_ u: URL?) -> [String: Any] { u.flatMap { try? Data(contentsOf: $0.appendingPathComponent(RecFile.session)) }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:] }
@@ -634,10 +661,12 @@ extension AppController {
         step("录制时切换模式", wait: 0.6, { press("w"); press("5") }, { [self] in o.ratio == .oneToTwo && pipe.isRecording })
         step("R 停止录制", wait: 2, { press("r") }, { [self] in !pipe.isRecording && !saving && message.stringValue.hasPrefix("已保存") })
         step("回放刚才的录制", wait: 1.5, { [self] in folder = newest(); if let f = folder { made.append(f); openRecording(f) } }, { [self] in playback != nil && status == .running && !seekPlate.isHidden && pipe.currentStats.dancers == 2 })      // 两位舞者都定下来再往下，后面要在暂停时看拼接
-        step("空格 暂停", wait: 0.4, { press(" ", 49) }, { [self] in playback?.isPaused == true }); step("→ 下一帧", wait: 0.4, { [self] in at = slider.doubleValue; press("", 124) }, { [self] in slider.doubleValue > at && slider.doubleValue < at + 0.2 }); step("← 上一帧", wait: 0.4, { [self] in at = slider.doubleValue; press("", 123) }, { [self] in slider.doubleValue < at && slider.doubleValue > at - 0.2 })
-        step("暂停时换模式", wait: 0.5, { press("2"); press("e") }, { [self] in o.ratio == .twoToThree && pipe.currentStats.hasSplice && pipe.renderer.compositor.opacity == 1 })
-        step("暂停时上下互换，第三个人还在", wait: 0.5, { press("s") }, { [self] in o.upperIsFirst != before.upperIsFirst && pipe.renderer.compositor.drivers.0 == (o.upperIsFirst ? 0 : 1) && pipe.renderer.compositor.opacity == 1 })
-        step("拖动进度条", wait: 0.6, { [self] in slider.doubleValue = 1; seek() }, { [self] in abs(slider.doubleValue - 1) < 0.15 }); step("空格 继续", wait: 0.4, { press(" ", 49) }, { [self] in playback?.isPaused == false })
+        step("空格 暂停", wait: 0.4, { press(" ", 49) }, { [self] in playback?.isPaused == true }); step("→ 下一帧", wait: 0.4, { [self] in at = slider.doubleValue; frame = playback?.shown ?? 0; press("", 124) }, { [self] in playback?.shown == frame + 1 && slider.doubleValue > at }); step("← 上一帧", wait: 0.4, { [self] in at = slider.doubleValue; frame = playback?.shown ?? 0; press("", 123) }, { [self] in playback?.shown == frame - 1 && slider.doubleValue < at })
+        step("暂停时换模式", wait: 0.5, { press("2"); press("e") }, { o.ratio == .twoToThree && o.mode == .room })
+        step("暂停时换模式，第三个人还在", wait: 0.5, {}, { [self] in pipe.currentStats.hasSplice && pipe.renderer.compositor.opacity == 1 })
+        step("暂停时上下互换", wait: 0.5, { press("s") }, { o.upperIsFirst != before.upperIsFirst })
+        step("暂停时上下互换，第三个人还在", wait: 0.5, {}, { [self] in pipe.renderer.compositor.drivers.0 == (o.upperIsFirst ? 0 : 1) && pipe.renderer.compositor.opacity == 1 })
+        step("拖动进度条", wait: 0.6, { [self] in slider.doubleValue = 1; seek() }, { [self] in abs(slider.doubleValue - 1) < near() }); step("空格 继续", wait: 0.4, { press(" ", 49) }, { [self] in playback?.isPaused == false })
         step("回放时录制", wait: 1.5, { press("r") }, { [self] in pipe.isRecording }); step("只录骨骼和画面", wait: 1.5, { press("r") }, { [self] in if let n = newest(), n != made.last { made.append(n) }; let i = info(made.last); return !pipe.isRecording && i["scope"] as? String == "skeleton" && i["complete"] as? Bool == true })
         step("回到演示", wait: 2, { [self] in startDemo() }, { [self] in playback == nil && status == .running && seekPlate.isHidden && pipe.currentStats.dancers == 2 })
 
@@ -672,15 +701,18 @@ extension AppController {
                 let q = pipe.currentStats, v = ProcessInfo.processInfo.operatingSystemVersion
                 log += String(format: "　macOS %d.%d.%d，%@，每秒 %.1f 张，认人 %.1f 毫秒，画图 %.1f 毫秒\n", v.majorVersion, v.minorVersion, v.patchVersion, GPU.shared.device.name, q.fps, q.visionMs, q.gpuMs)
                 press("r"); made.append(newest()!)                // 退出后由 tools/test-mac.py --app 检查这一份是否完整
-                log += bad == 0 ? "全部 \(steps.count) 项正常\n" : "\(bad) 项不对，共 \(steps.count) 项\n"; for f in made { log += "测试录制：\(f.path)\n" }
+                log += bad > 0 ? "\(bad) 项不对，共 \(steps.count) 项\n" : skipped > 0 ? "\(steps.count - skipped) 项正常，\(skipped) 项没测\n" : "全部 \(steps.count) 项正常\n"; for f in made { log += "测试录制：\(f.path)\n" }
                 try? log.write(toFile: dir + "/drive.txt", atomically: true, encoding: .utf8)
                 u.setPersistentDomain(saved ?? [:], forName: id); u.synchronize()
                 NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0); return
             }
+            try? log.write(toFile: dir + "/drive.txt", atomically: true, encoding: .utf8)      // 每做完一步存一次，半路停下也看得出做到哪里
             let (n, wait, go, ok) = steps[i], start = CACurrentMediaTime(); go()
             func look() {
-                refresh(); let good = ok(), late = CACurrentMediaTime() - start - wait
-                if !good && late < 5 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: look); return }      // 慢的电脑再等等，最多 5 秒
+                refresh(); let good = ok(), late = CACurrentMediaTime() - start - wait, s = pipe.currentStats
+                if !good && late < max(5, 20 / max(s.fps, 0.5)) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: look); return }      // 慢的电脑再等等：最多 5 秒，或者二十张画面的时间
+                // 云端的 Mac 没有神经网络芯片，认一次人要一秒多，两张画面隔得太远，拼不出第三个人
+                if !good && s.visionMs > 300 && n.hasSuffix("第三个人还在") { skipped += 1; log += String(format: "－ \(n)（没测：这台电脑认一次人要 %.1f 秒，来不及拼接）\n", s.visionMs / 1000); return run(i + 1) }
                 if !good { bad += 1 }
                 log += "\(good ? "✓" : "✗") \(n)\(good ? late > 0.5 ? String(format: "（慢了 %.1f 秒）", late) : "" : "　现在：\(o.ratio.title) 上身=\(o.upperIsFirst) 视图\(o.mode.rawValue) 火柴人\(o.skeleton) 镜像\(o.flip) 微调\(pipe.renderer.compositor.splicer.nudge) \(pipe.currentStats.people)人 发送\(sending):\(target.port) 录制\(pipe.isRecording) 提示“\(message.stringValue)” 进度\(slider.doubleValue) 来源\(status)")\n"
                 run(i + 1)

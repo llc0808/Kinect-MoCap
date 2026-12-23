@@ -259,9 +259,11 @@ namespace KinectMoCap
                 await Tap('3'); if (!await Until(() => options().Mode == ViewMode.Color)) dead.Add("3");
                 await Tap('0'); if (!await Until(() => options().Mode == ViewMode.Trio)) dead.Add("0");
                 item(dead.Count == 0, "真的键盘：" + (dead.Count == 0 ? "B、3、0 都有反应" : "没有反应的键：" + string.Join("、", dead)) + (InputLanguageManager.Current.CurrentInputLanguage == null ? "" : "（现在的输入法 " + InputLanguageManager.Current.CurrentInputLanguage.Name + "）"));
-                // 空格继续播放，数一数窗口一秒换几张画面，再暂停
-                await Tap(0x20); int n0 = pictures; var w = Stopwatch.StartNew(); await Task.Delay(1200); double fps = (pictures - n0) / w.Elapsed.TotalSeconds; await Tap(0x20);
-                item(core.TakeRate > 0 && fps > core.TakeRate * 0.85, "空格能继续播放，窗口每秒换 " + F(fps) + " 张画面（这段录制本身每秒 " + F(core.TakeRate) + " 张；" + core.Speed + "）");
+                // 空格继续播放，数一数窗口换了几张画面，再暂停。要和这段时间里播过的张数比：慢的电脑录下来的有疏有密，拿整段的平均数比不准
+                await Tap(0x20); int shown0 = pictures, at0 = core.TakeAt; double t0 = core.TakeTime; var w = Stopwatch.StartNew(); await Task.Delay(1200);
+                int shown = pictures - shown0, played = core.TakeAt - at0; double run = core.TakeTime - t0, sec = w.Elapsed.TotalSeconds; await Tap(0x20);
+                if (played < 0) { played += core.TakeCount; run = sec; }          // 播到头，又从头开始了
+                item(played > 0 && run > sec * 0.5 && shown + 2 > played * 0.85, "空格能继续播放：" + F(sec) + " 秒里录制走了 " + F(run) + " 秒，播过 " + played + " 张，窗口换了 " + shown + " 张画面（" + core.Speed + "）");
             }
             on = options().Skeleton; dead.Clear();
             if (!await ClickOn(core.Where("骨骼"))) { item(null, "按钮被别的窗口挡住了，没有测真的鼠标"); return; }

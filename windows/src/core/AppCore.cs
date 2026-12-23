@@ -191,10 +191,10 @@ namespace KinectMoCap
                 new Tutorial.Page { Title = "上半身换人", Text = "点圈出来的按钮，中间的火柴人就换成另一个人出上半身。看颜色就知道哪一半是谁的。\n现在就可以点一下试试。", Target = swap.Name, TryIt = true, Enter = View(ViewMode.Trio) },
                 new Tutorial.Page { Title = "三种比例", Text = "1:1　每人只控制自己，中间没有人。\n1:2　一个人同时控制自己和中间那个。\n2:3　两个人各控制自己，再一起控制中间那个。", Target = ratio.Name, TryIt = true, Enter = View(ViewMode.Trio) },
                 new Tutorial.Page { Title = "换一种画面", Text = "三个火柴人、总览、骨骼、彩色、深度、红外、人体分割、三维，点一下就切换。\n也可以按数字键 0 到 7。", Target = view.Name, TryIt = true, Enter = View(ViewMode.Overview) },
-                new Tutorial.Page { Title = "录制", Text = "要录的时候点圈出来的按钮，再点一下停，画面照常动。\n彩色、深度、红外、人体分割、骨架全部存下来（不录声音），一分钟大约 2 GB。\n存在：" + Root, Target = record.Name, Enter = View(ViewMode.Trio) },
+                new Tutorial.Page { Title = "录制", Text = "要录的时候点圈出来的按钮，再点一下停，画面照常动。\n彩色、深度、红外、人体分割、骨架全部存下来（不录声音），一分钟大约 2 到 3 GB。\n存在：" + Root, Target = record.Name, Enter = View(ViewMode.Trio) },
                 new Tutorial.Page { Title = "看以前的录制", Text = "要看的时候点圈出来的按钮，选一个录制文件夹；或者直接把文件夹拖进窗口。\n空格键暂停，暂停时按 ← → 一帧一帧看。", Target = open.Name, Enter = View(ViewMode.Trio) },
                 new Tutorial.Page { Title = "接到 TouchDesigner", Text = "骨架一直在实时发出去。第一次用时：点窗口上方的菜单“TouchDesigner → 复制搭建命令”，\n到 TouchDesigner 里打开 Dialogs → Textport（左上角要显示 Py），粘贴，回车，火柴人就搭好了。\nTouchDesigner 在另一台电脑上时：点菜单“TouchDesigner → 接收地址和端口”，那里写着怎么做。", Enter = View(ViewMode.Trio) },
-                new Tutorial.Page { Title = "可以开始了", Text = "演出时点圈出来的按钮（或按 F11）全屏，鼠标不动几秒，按钮会自己藏起来；按 Esc 退出全屏。\n想再看一遍教程：窗口上方的菜单“帮助 → 使用教程”，或者按 F1。", Target = full.Name, Enter = View(ViewMode.Trio) },
+                new Tutorial.Page { Title = "可以开始了", Text = "投影时，先把这个窗口拖到投影那块屏幕上，再点圈出来的按钮（或按 F11）全屏。\n鼠标不动几秒，按钮会自己藏起来；按 Esc 退出全屏。\n想再看一遍教程：窗口上方的菜单“帮助 → 使用教程”，或者按 F1。", Target = full.Name, Enter = View(ViewMode.Trio) },
             };
             afterTutorial = back =>
             {
@@ -224,7 +224,7 @@ namespace KinectMoCap
         {
             get
             {
-                if (root != null) return root;
+                if (root != null && (engine.IsRecording || probe != null)) return root;          // 录的时候不换地方，自检只录进自己的文件夹（Drive 里定好）；平时每次都重新找，文件夹可能是程序打开以后才建的
                 var at = new DirectoryInfo(shell.Home);
                 for (int i = 0; i < 3 && at != null; i++, at = at.Parent) { string r = Path.Combine(at.FullName, "recordings"); if (Directory.Exists(r) && !Recorder.Fat32(r)) return root = r; }
                 return root = Path.Combine(shell.Videos, "Kinect-MoCap");

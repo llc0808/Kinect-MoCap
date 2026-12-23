@@ -27,8 +27,10 @@ namespace KinectMoCap
         }
         Probe probe; int frames;
         public string Speed { get { EngineStats e = engine.Stats; return "认人 " + e.SolveMs.ToString("0.0", CultureInfo.InvariantCulture) + " 毫秒，画一张 " + e.DrawMs.ToString("0.0", CultureInfo.InvariantCulture) + " 毫秒"; } }
-        /// 正在回放的录制本身每秒有几张
-        public double TakeRate => playback == null || playback.Duration <= 0 ? 0 : (playback.Count - 1) / playback.Duration;
+        /// 正在回放的录制：一共几张、播到第几张、播到第几秒
+        public int TakeCount => playback == null ? 0 : playback.Count;
+        public int TakeAt => playback == null ? 0 : playback.Shown;
+        public double TakeTime => playback == null ? 0 : position;
 
         sealed class Step { public string Name; public double Wait; public Action Go; public Func<bool> Ok; }
         readonly List<Step> steps = new List<Step>();
@@ -65,7 +67,7 @@ namespace KinectMoCap
 
         void Drive()
         {
-            var p = probe; RenderOptions before = engine.Options, was = before; double at = 0; string folder = null;
+            var p = probe; RenderOptions before = engine.Options, was = before; double at = 0; int frame = 0; string folder = null;
             p.Folder = root = Path.Combine(shell.Logs, "自检录制-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
             p.OwnFolder = !Directory.Exists(root);
             RenderOptions O() => engine.Options;
@@ -134,15 +136,15 @@ namespace KinectMoCap
                 () => playback != null && status.State == SourceState.Running && Reaches(pause) && live.Visible, 1.5);
             Add("截图：回放", () => Shoot("自检-回放.png"), () => true);
             Add("空格 暂停", () => Press(KeyName.Space), () => playback != null && playback.IsPaused && pause.Icon == Icon.Play, 0.4);
-            Add("→ 下一帧", () => { at = position; Press(KeyName.Right); }, () => position > at && position < at + 0.2, 0.4);
-            Add("← 上一帧", () => { at = position; Press(KeyName.Left); }, () => position < at && position > at - 0.2, 0.4);
+            Add("→ 下一帧", () => { at = position; frame = playback == null ? 0 : playback.Shown; Press(KeyName.Right); }, () => playback != null && playback.Shown == frame + 1 && position > at, 0.4);
+            Add("← 上一帧", () => { at = position; frame = playback == null ? 0 : playback.Shown; Press(KeyName.Left); }, () => playback != null && playback.Shown == frame - 1 && position < at, 0.4);
             Add("暂停时换模式", () => { Press('2'); Press('E'); }, () => O().Ratio == Ratio.TwoToThree && engine.Stats.HasShared, 0.5);
             Add("暂停时上下互换，中间的人还在", () => { Keep(); Press('S'); }, () => O().UpperIsFirst != before.UpperIsFirst && engine.Stats.HasShared, 0.5);
             Add("拖动进度条到第 1 秒", () =>
             {
                 float x = slider.X + slider.W * (float)(1 / Math.Max(0.1, playback.Duration)), y = slider.MidY;
                 MouseMove(x - 30, y); MouseDown(x - 30, y); MouseMove(x, y); MouseUp(x, y);
-            }, () => Math.Abs(position - 1) < 0.15, 0.6);
+            }, () => playback != null && Math.Abs(position - 1) < Math.Max(0.15, 3 * playback.Duration / playback.Count), 0.6);      // 慢的电脑一秒只录得到几张，离得最近的一张也可能差零点几秒
             Add("按钮 继续播放", () => Click(pause), () => playback != null && !playback.IsPaused, 0.4);
             Add("回放时录制", () => Press('R'), () => engine.IsRecording, 1.5);
             Add("回放时只录骨骼和画面", () => Choose("停止录制"), () =>

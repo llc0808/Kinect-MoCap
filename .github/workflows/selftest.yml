@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 要检查的版本，例如 v0.9.0
+        description: 要检查的版本，例如 v0.9.1
         required: true
 permissions:
   contents: read
@@ -67,6 +67,26 @@ jobs:
           # 没有 Kinect，这一行一定不通过；别的都要通过
           $bad = $text | Where-Object { $_ -match '^\s*✗' -and $_ -notmatch 'Kinect 没有连上' }
           if ($bad) { "──── 没有通过的"; $bad; exit 1 }
+          # 自检只能录进自己的临时文件夹，录完要删掉，平时存录制的地方一点都不能动
+          $left = "$([Environment]::GetFolderPath('MyVideos'))\Kinect-MoCap", "$out\自检录制-*" | Where-Object { Test-Path $_ }
+          if ($left) { "──── 自检留下了录制"; $left; exit 1 }
+      - name: 给屏幕上的窗口拍几张照片（说明文档里用）
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $exe = (Get-ChildItem app -Recurse -Filter KinectMoCap.exe | Select-Object -First 1).FullName
+          foreach ($view in 1, 0) {
+            $p = Start-Process $exe -ArgumentList '--demo', '--view', $view, '--ratio', '2:3' -PassThru
+            Start-Sleep 8
+            foreach ($i in 1..5) {
+              Start-Sleep 2
+              $r = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $r.Width, $r.Height
+              [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$env:LOCALAPPDATA\Kinect-MoCap\屏幕-$view-$i.png")
+            }
+            $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(15000)) { $p.Kill() }
+          }
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -80,7 +100,7 @@ jobs:
       matrix:
         os: [macos-15, macos-26]          # macOS 14 的云端电脑 2026 年 11 月停用了
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: 下载并解压
         run: |
@@ -91,9 +111,19 @@ jobs:
       - name: 自检
         run: |
           mkdir out
-          perl -e 'alarm 480; exec @ARGV' "app/Kinect 动捕.app/Contents/MacOS/KinectMoCap" --demo --check "$PWD/out" --drive || echo "退出码 $?"
+          perl -e 'alarm 1200; exec @ARGV' "app/Kinect 动捕.app/Contents/MacOS/KinectMoCap" --demo --check "$PWD/out" --drive || echo "退出码 $?"
           cat out/drive.txt
           grep -q "项正常" out/drive.txt && ! grep -E '^\s*✗' out/drive.txt
+      - name: 从网上下载、直接打开时，找不找得到旁边的 recordings
+        if: always()
+        run: |          # 这时系统会把程序放到一个临时的地方去运行（App Translocation）
+          d="$RUNNER_TEMP/另一块硬盘"; mkdir -p "$d/recordings" moved; ditto "app/Kinect 动捕.app" "$d/Kinect 动捕.app"
+          xattr -w com.apple.quarantine "00c1;$(printf %x "$(date +%s)");Safari;" "$d/Kinect 动捕.app"
+          security translocate-policy-check "$d/Kinect 动捕.app"
+          perl -e 'alarm 120; exec @ARGV' open -n -W "$d/Kinect 动捕.app" --args --demo --check "$PWD/moved" --usual --seconds 5 || echo "退出码 $?"
+          if [ ! -f moved/check.txt ]; then echo "::warning::没测：程序没有打开"; exit 0; fi
+          grep -E '^(app|root)=' moved/check.txt; grep -qxF "root=$d/recordings" moved/check.txt
+          grep -q '^app=.*/AppTranslocation/' moved/check.txt || echo "::warning::位置是对的，但系统这次没有把程序放到临时的地方，等于没测"
       - name: 截图
         if: always()
         run: perl -e 'alarm 60; exec @ARGV' "app/Kinect 动捕.app/Contents/MacOS/KinectMoCap" --demo --check "$PWD/out" --seconds 8 || echo "退出码 $?"

@@ -1,0 +1,12 @@
+name: 想法 / 建议 · Idea
+description: 排练、演出、做实验时想要而现在没有的。English is fine.
+body:
+  - type: textarea
+    attributes:
+      label: 想做什么 · What you would like to do
+      description: 说说是什么场合、想让屏幕上发生什么。Describe the situation, and what should happen on the screen.
+    validations: { required: true }
+  - type: textarea
+    attributes:
+      label: 现在怎么办的 · What you do now
+      description: 有没有绕过去的办法，差在哪里。可以空着。Any workaround, and what is missing. Optional.

@@ -101,11 +101,34 @@ static class AppTest
         var b = s.Core.Where(name, part); s.Core.MouseMove(b.MidX, b.MidY);
     }
 
+    /// 录制存在哪里：程序打开以后才建的 recordings 也要找得到，但正在录的时候不能换地方
+    static void Folders(string dir)
+    {
+        var s = Open(dir, new[] { "--demo" }, 1440, 868, 1); Pump(s, 1);
+        string late = Path.Combine(dir, "home", "recordings"), videos = Path.Combine(dir, "videos", "Kinect-MoCap"); int bad = 0;
+        void Want(string when, string folder)
+        {
+            foreach (var g in s.Core.Menu) foreach (var e in g.Entries) if (e.Text != null && e.Text() == "打开录制所在的文件夹") e.Run();
+            string got = s.Said.Count > 0 ? s.Said[s.Said.Count - 1] : ""; if (got == "打开 " + folder) return;
+            bad++; Console.WriteLine($"录制位置不对  {when}：{got}");
+        }
+        Want("没有 recordings", videos);
+        s.Core.Key(new KeyPress('R')); Pump(s, 1); Directory.CreateDirectory(late); Want("录的时候才建", videos);
+        s.Core.Key(new KeyPress('R')); Pump(s, 1.5); Want("录完以后", late);
+        s.Core.Key(new KeyPress('R')); Pump(s, 1); s.Core.Key(new KeyPress('R')); Pump(s, 1.5);
+        int first = Directory.GetDirectories(videos).Length, second = Directory.GetDirectories(late).Length;
+        if (first != 1 || second != 1) { bad++; Console.WriteLine($"录制位置不对  视频文件夹里 {first} 段，recordings 里 {second} 段，应该各一段"); }
+        Close(s); Directory.Delete(late, true); Directory.Delete(videos, true);
+        Console.WriteLine(bad == 0 ? "录制位置：四种情况都对" : "录制位置：不通过");
+    }
+
     static int Main(string[] a)
     {
         string mode = a[0], dir = a[1]; Directory.CreateDirectory(dir);
         foreach (string d in new[] { "home", "videos", "logs" }) Directory.CreateDirectory(Path.Combine(dir, d));
         File.WriteAllText(Path.Combine(dir, "home", "avatars.py"), "# 测试用\n");
+        if (mode == "selftest" || mode == "folders") Folders(dir);
+        if (mode == "folders") return 0;
         if (mode == "selftest")
         {
             var s = new Shell { Root = dir };
@@ -115,8 +138,12 @@ static class AppTest
 #else
             if (a.Length > 2) s.Kinect = () => new Playback(a[2], s.Jpeg);
 #endif
+            // 程序旁边放一个用户自己的 recordings：自检只能录进自己的临时文件夹，录完删掉，这里一点都不能动
+            string own = Path.Combine(dir, "home", "recordings"), usual = Path.Combine(dir, "videos", "Kinect-MoCap"); Directory.CreateDirectory(Path.Combine(own, "用户的录制"));
             s = Open(dir, new[] { "--selftest" }, 1440, 868, 1, true, s);
             Pump(s, 240);
+            if (Directory.GetFileSystemEntries(own).Length != 1 || Directory.Exists(usual)) Console.WriteLine("录制位置不对  自检录进了用户平时的文件夹");
+            if (Directory.GetDirectories(Path.Combine(dir, "logs"), "自检录制*").Length > 0) Console.WriteLine("录制位置不对  自检没有删掉自己的录制");
             Console.WriteLine(s.Closed ? "自检结束，窗口已关" : "自检没有结束！");
             string f = Path.Combine(dir, "logs", "自检结果.txt"); Console.WriteLine(File.Exists(f) ? File.ReadAllText(f) : "没有结果文件");
             foreach (string x in s.Said) Console.WriteLine("外壳收到：" + x);

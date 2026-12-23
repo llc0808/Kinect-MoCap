@@ -14,8 +14,9 @@ jobs = {
     'track_normal': ['track', 'normal'], 'track_cross': ['track', 'crossing'], 'sides_real': ['sides', 'real', R, '200'], 'sides_late': ['sides', 'late'], 'sides_late_cross': ['sides', 'late', 'crossing'],
     'crowd4': ['crowd', T + '/crowd', '4'], 'crowd6': ['crowd', T + '/crowd', '6'], 'assoc_a': ['assoc', '0', '60'], 'assoc_b': ['assoc', '115', '165'],
     'nodepth': ['nodepth'], 'hands': ['hands'], 'avatar': ['avatar'], 'lead': ['lead'], 'fixes': ['fixes'], 'ratio1': ['ratio', T + '/ratio', '1'], 'ratio2': ['ratio', T + '/ratio', '2'],
-    'views2': ['views', T + '/views', '2'], 'views1': ['views', T + '/views', '1'], 'rest': ['rest'], 'osc': ['osc', '7198', T + '/osc.txt'], 'dance': ['dance', T + '/dance'], 'lr': ['lr', R, '620', '660']}
-late = {'rec': (['rec', T + '/ok', '4'], ['error: nil', 'paused stays true', 'seek pos 1.0']), 'disk': (['disk', T + '/ok', '5'], ['错误 无 视频 正常', 'complete = 1', '能打开'])}          # 看时间的单独跑，没有固定答案，但是这些话一定要有
+    'views2': ['views', T + '/views', '2'], 'views1': ['views', T + '/views', '1'], 'rest': ['rest'], 'osc': ['osc', '7198', T + '/osc.txt'], 'dance': ['dance', T + '/dance'], 'lr': ['lr', R, '620', '660'],
+    'thumb': ['thumb', '9', '17'], 'thumb_cross': ['thumb', '30', '36', 'crossing'], 'thumb_real': ['thumb', R, '1038', '1381']}
+late = {'rec': (['rec', T + '/ok', '4'], ['error: nil', 'paused stays true', 'seek pos 1.0', '暂停后走一帧 true 退一帧 true']), 'disk': (['disk', T + '/ok', '5'], ['错误 无 视频 正常', 'complete = 1', '能打开'])}          # 看时间的单独跑，没有固定答案，但是这些话一定要有
 if subprocess.run([P + '/tools/dev-probe.sh', 'core']).returncode: sys.exit(1)
 for n in sorted({c[0] for c in jobs.values()} | set(late) | {'ticks'}):
     if subprocess.run([P + '/tools/dev-probe.sh', 'build', '%s/app/test/%s_main.swift' % (P, n)]).returncode: sys.exit('编译失败 ' + n)
@@ -41,6 +42,7 @@ def judge(n, code, used, out, must=None):
     global bad; f = W + n + '.txt'; diff = []; fixed = must is None
     if must: diff = ['- 应该有：' + w for w in must if w not in out]
     elif fixed and accept: os.makedirs(W, exist_ok=True); open(f, 'w', encoding='utf-8').write(out)
+    elif fixed and not os.path.exists(f): diff = ['还没有存过标准结果。看过没有问题，就加 --accept 存下来：'] + out.strip().split('\n')
     elif fixed: diff = [l for l in difflib.unified_diff(plain(open(f, encoding='utf-8').read()).split('\n'), out.split('\n'), lineterm='', n=0) if l[:1] in '+-' and l[:3] not in ('+++', '---')]
     ok = code == 0 and not diff; bad += not ok
     print('%s %-17s %3.0f 秒　%s' % ('✓' if ok else '✗', n, used, '退出码 %s' % code if code else '和标准不同：' if diff else out.strip().split('\n')[-1][:130]), flush=True)

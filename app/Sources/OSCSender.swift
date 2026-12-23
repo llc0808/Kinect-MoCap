@@ -147,7 +147,7 @@ final class OSCSender {
         for p in b.packets {
             let r = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sendto(fd, p, p.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
             if r == p.count { problem = nil; sentCount += 1 } else if errno != ENOBUFS && errno != EAGAIN {
-                problem = errno == EHOSTUNREACH || errno == EPERM ? "网络不通，或者没有允许访问本地网络（系统设置 → 隐私与安全性 → 本地网络）" : String(cString: strerror(errno))
+                problem = errno == EHOSTUNREACH || errno == EPERM ? "网络不通，或者没有允许访问本地网络（系统设置 → 隐私与安全 → 本地网络）" : String(cString: strerror(errno))
             }
         }
     }

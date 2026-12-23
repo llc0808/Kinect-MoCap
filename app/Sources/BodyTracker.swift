@@ -35,6 +35,28 @@ struct LabelMap {
     }
 }
 
+/// 拇指单独处理。照片里能直接看到它，但常常隔几帧才看见一次，偶尔还会认到别处去（别人的手、背景）。
+/// 它长在手上：小臂转到哪里，先跟到哪里；再慢慢靠向直接看到的位置，没看到时靠向平常的位置（由真人录制里看清楚的 929 次定出来）。
+/// 相对小臂每秒最多动 1.2 米，所以不会突然跳出去。
+struct Thumb {
+    private var at = SIMD3<Float>(repeating: 0), arm = SIMD3<Float>(repeating: 0)      // 上一刻：拇指相对手腕的位置，小臂的方向
+    /// seen：看到拇指的那条视线（经过的一点，相对手腕；方向）；forearm：肘到腕；inward：从这只手指向身体另一侧的方向；front：身体正前方。
+    /// 返回拇指相对手腕的位置（米），以及这一次看到的能不能信
+    mutating func follow(_ seen: (SIMD3<Float>, SIMD3<Float>)?, forearm: SIMD3<Float>, inward: SIMD3<Float>, front: SIMD3<Float>, _ dt: Float) -> (at: SIMD3<Float>, sure: Bool) {
+        let n = simd_length(forearm), l = clampf(n, 0.12, 0.35), first = simd_length(arm) == 0, dir = n > 1e-3 ? forearm / n : first ? SIMD3(0, -1, 0) : arm
+        // 平常在小臂旁边，朝身体内侧、略微向前。手臂向两侧平举时，内侧和小臂在一条线上，就靠“向前”
+        var side = inward + front * 0.5; side -= dir * simd_dot(side, dir)
+        let usual = forearm * 0.54 + side * (0.22 * l / max(simd_length(side), 0.2))
+        // 照片看不出远近：取视线上离平常位置最近的一点。小臂正对着镜头时尤其重要
+        let v = seen.map { $0.0 + $0.1 * simd_dot(usual - $0.0, $0.1) }.flatMap { simd_length($0) < 0.85 * l ? $0 : nil }
+        if first || simd_dot(arm, dir) <= -0.99 { at = usual } else { at = simd_quatf(from: arm, to: dir).act(at) }      // 一下子掉了个头，就不知道该往哪边转，直接回到平常的位置
+        var step = ((v ?? usual) - at) * (1 - exp(-dt / (v == nil ? 0.25 : 0.06)))
+        step *= min(1, 1.2 * dt / max(simd_length(step), 1e-6))
+        at += step; at *= min(1, 0.72 * l / max(simd_length(at), 1e-6)); arm = dir
+        return (at, v != nil)
+    }
+}
+
 final class BodyTracker {
     struct Track {
         var id: Int, seat = 0, z: Float = 0, body = Body(), lastSeen = 0.0, look: [Float] = []
@@ -48,6 +70,7 @@ final class BodyTracker {
         var hands = [KHand](repeating: .unknown, count: 2), handConf: [Float] = [0, 0], handAt = [0.0, 0.0]      // 左、右手各记各的
         var tips = [SIMD2<Float>?](repeating: nil, count: 4) // 左指尖 左拇指 右指尖 右拇指
         var tipWrist = [SIMD2<Float>?](repeating: nil, count: 2)      // 得到指尖位置时手腕在哪
+        var thumbs = [Thumb(), Thumb()]
         /// 三维还没算出来时手腕在画面里的位置：先用这一帧的检测，没检测到就用上一帧的
         func wrist(_ side: Int) -> SIMD2<Float>? {
             let k = side == 0 ? KJoint.WristLeft : .WristRight
@@ -114,7 +137,7 @@ final class BodyTracker {
         for i in live {
             var fitted = true
             if let r = solved[i], let maps { apply(r, &tracks[i], maps, s) } else if !coast(&tracks[i], maps, now) { refine(&tracks[i], out, maps: maps, dt: dt, now); fitted = false }
-            synthesize(&tracks[i].body, tracks[i], maps: maps, fitted: fitted)
+            synthesize(&tracks[i], maps: maps, fitted: fitted, dt)
             tracks[i].last = tracks[i].body
             tracks[i].body.clippedEdges = clipped(tracks[i].body.instance, out.labels)
         }
@@ -466,7 +489,8 @@ final class BodyTracker {
     }
 
     /// 补全 Vision 不直接给的关节，并推断短暂看不见的关节；最后计算朝向、倾斜。
-    private func synthesize(_ b: inout Body, _ t: Track, maps: CalibrationMaps?, fitted: Bool = false) {
+    private func synthesize(_ t: inout Track, maps: CalibrationMaps?, fitted: Bool, _ dt: Float) {
+        var b = t.body; defer { t.body = b }
         let has3D = maps != nil && b[.SpineShoulder].position.z + b[.SpineBase].position.z + b[.ShoulderLeft].position.z > 0
         func ok(_ k: KJoint) -> Bool { b[k].state != .notTracked }
         func set(_ k: KJoint, _ p3: SIMD3<Float>, _ p2: SIMD2<Float>, _ st: KTracking) {
@@ -515,6 +539,11 @@ final class BodyTracker {
         var front = simd_cross(up, across)
         front = simd_length(front) > 1e-5 ? simd_normalize(front) : SIMD3(0, 0, -1)
 
+        // 求解器纠正左右认反时，两条胳膊整个对调：拇指记住的位置也跟着换边
+        if let p = t.last, ok(.ElbowLeft), ok(.ElbowRight), p[.ElbowLeft].state != .notTracked, p[.ElbowRight].state != .notTracked {
+            let (l, r, l0, r0) = (b[.ElbowLeft].position, b[.ElbowRight].position, p[.ElbowLeft].position, p[.ElbowRight].position)
+            if simd_length(l - r0) + simd_length(r - l0) < 0.5 * (simd_length(l - l0) + simd_length(r - r0)) { t.thumbs.swapAt(0, 1) }
+        }
         for (elbow, wrist, hand, tip, thumb, h) in [(KJoint.ElbowLeft, KJoint.WristLeft, KJoint.HandLeft, KJoint.HandTipLeft, KJoint.ThumbLeft, 0),
                                                     (.ElbowRight, .WristRight, .HandRight, .HandTipRight, .ThumbRight, 1)] {
             guard ok(wrist), ok(elbow) else { continue }
@@ -523,13 +552,18 @@ final class BodyTracker {
             set(hand, b[wrist].position + f3 * 0.30, b[wrist].color + f2 * 0.30, .inferred)
             set(tip, b[wrist].position + f3 * 0.62, b[wrist].color + f2 * 0.62, .inferred)
             }
-            let side: Float = h == 0 ? 1 : -1
-            set(thumb, b[wrist].position + f3 * 0.28 + SIMD3(side * 0.04, 0, 0), b[wrist].color + f2 * 0.28, .inferred)
+            set(thumb, b[wrist].position + f3 * 0.45, b[wrist].color + f2 * 0.45, .inferred)
             if let maps, has3D {
-                b[thumb].color = maps.cameraToColor(b[thumb].position)
                 let seen = t.handAt[h] == t.lastSeen ? KTracking.tracked : .inferred      // 隔帧检测，中间那帧是推出来的
-                if !fitted, let q = t.tips[h * 2] { let p = maps.colorToCamera(q, z: b[wrist].position.z); set(tip, p, q, seen); set(hand, simd_mix(b[wrist].position, p, SIMD3(repeating: 0.5)), (b[wrist].color + q) * 0.5, seen) }
-                if let q = t.tips[h * 2 + 1] { set(thumb, maps.colorToCamera(q, z: b[wrist].position.z), q, seen) }
+                if !fitted, let q = t.tips[h * 2] {
+                    let p = maps.colorToCamera(q, z: b[wrist].position.z)
+                    if simd_length(p - b[wrist].position) < clampf(simd_length(f3), 0.12, 0.35) { set(tip, p, q, seen); set(hand, simd_mix(b[wrist].position, p, SIMD3(repeating: 0.5)), (b[wrist].color + q) * 0.5, seen) }      // 更远的是认到别处去了
+                }
+                let l = simd_length(across), v = t.thumbs[h].follow(t.tips[h * 2 + 1].map { let a = maps.colorToCamera($0, z: 1); return (a - b[wrist].position, simd_normalize(maps.colorToCamera($0, z: 4) - a)) },
+                                                                    forearm: f3, inward: across * ((h == 0 ? 1 : -1) / max(l, 1e-3)), front: front, dt), p = b[wrist].position + v.at
+                // 彩色画面比深度画面晚一点：手腕在画面里的位置已经补过，拇指跟着手腕走
+                let at = maps.cameraToColor(p), c = at + b[wrist].color - maps.cameraToColor(b[wrist].position)
+                set(thumb, p, c.valid ? c : at, v.sure ? seen : .inferred)
             }
         }
         for (ankle, foot) in [(KJoint.AnkleLeft, KJoint.FootLeft), (.AnkleRight, .FootRight)] where ok(ankle) && !fitted {

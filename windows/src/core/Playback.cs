@@ -42,6 +42,8 @@ namespace KinectMoCap
         public double Duration => depth[depth.Length - 1].Time - depth[0].Time;
         public int Count => depth.Length;
         public bool IsPaused { get { lock (gate) return paused; } }
+        /// 画面上是第几帧
+        public int Shown { get { lock (gate) return shown; } }
 
         /// 打不开时抛出异常，Message 是给用户看的中文
         public Playback(string folder, IJpeg jpeg)
@@ -352,7 +354,7 @@ namespace KinectMoCap
             if (IsPaused) Show(i); else Restart(i);
         }
         /// 暂停并前进或后退几帧
-        public void Step(int n) { int i; lock (gate) { paused = true; gen++; i = Math.Min(Math.Max(0, pos + n), depth.Length - 1); } Show(i); }
+        public void Step(int n) { int i; lock (gate) { if (!paused) { paused = true; pos = shown; } gen++; i = Math.Min(Math.Max(0, pos + n), depth.Length - 1); } Show(i); }
 
         /// 暂停时显示某一帧。跳到远处的话同一帧多送几次，骨架才稳得下来
         void Show(int i) { lock (gate) { pos = i; showAt = i; showLeft = -1; showNext = 0; Monitor.PulseAll(gate); } }

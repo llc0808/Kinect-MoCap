@@ -63,6 +63,13 @@ static class TrackerTest
         Console.WriteLine(bad == 0 ? "全部通过" : bad + " 项不对"); return bad == 0 ? 0 : 1;
     }
 
+    /// 把 x 跟着小臂从方向 a 转到方向 b
+    static Vector3 Turn(Vector3 a, Vector3 b, Vector3 x)
+    {
+        Vector3 k = Vector3.Cross(a, b); float s = k.Length(), c = Vector3.Dot(a, b); if (s < 1e-6f) return x;
+        k /= s; return x * c + Vector3.Cross(k, x) * s + k * (Vector3.Dot(k, x) * (1 - c));
+    }
+
     static void Main(string[] a)
     {
         if (a[0] == "newcomer") Environment.Exit(Newcomer());
@@ -80,6 +87,7 @@ static class TrackerTest
         FileStream d = File.OpenRead(Path.Combine(dir, "depth.u16")), z = File.OpenRead(Path.Combine(dir, "bodyindex.z")), j = File.OpenRead(Path.Combine(dir, "color.mjpg"));
         var tracker = new Tracker(); var jpeg = new TestJpeg(); var raw = new byte[K2.DepthCount * 2]; ColorImage image = null; int shown = -1, frame = 0, swaps = 0; var ms = new List<double>();
         var who = new Dictionary<int, int>(); var log = new StringBuilder(); var output = new StreamWriter(a[1]);
+        var arms = new Dictionary<int, Tuple<Vector3, Vector3, int>>(); float longest = 0; int thumbs = 0, leaps = 0; var apart = new List<float>();         // 拇指离手腕多远、有没有突然跳出去、和微软给的差多少
         foreach (string line in File.ReadLines(Path.Combine(dir, "sdk_bodies.jsonl")))
         {
             uint t = uint.Parse(Regex.Match(line, "\"depthTicks\":(\\d+)").Groups[1].Value); int n; long[] w;
@@ -112,6 +120,17 @@ static class TrackerTest
                 }
             var parts = new List<string>();
             foreach (Body b in o.Bodies)
+                for (int h = 0; h < 2; h++)
+                {
+                    int th = h == 0 ? 22 : 24, wi = h == 0 ? 6 : 10; Vector3 wr = b.Joints[wi].Position, v = b.Joints[th].Position - wr, arm = Vector3.Normalize(wr - b.Joints[wi - 1].Position);
+                    if (b.Joints[th].State == Seen.None) continue;
+                    longest = Math.Max(longest, v.Length()); thumbs++; int key = b.TrackingId * 2 + h; Tuple<Vector3, Vector3, int> was;
+                    if (arms.TryGetValue(key, out was) && was.Item3 == frame - 1 && Vector3.Dot(was.Item1, arm) > 0.5f && (Turn(was.Item1, arm, was.Item2) - v).Length() > 0.06f) leaps++;      // 上一帧的拇指先跟着小臂转过来再比
+                    arms[key] = Tuple.Create(arm, v, frame);
+                    RawBody r = f.Bodies.Find(x => x.Seat == b.Index); if (r == null || r.State[th] != Seen.Tracked || r.State[wi] != Seen.Tracked) continue;
+                    Vector3 theirs = r.Position[th] - r.Position[wi]; if (theirs.Length() < 0.2f) apart.Add((v - theirs).Length());
+                }
+            foreach (Body b in o.Bodies)
             {
                 int was; if (!who.TryGetValue(b.TrackingId, out was) || was != b.Slot) { if (who.ContainsKey(b.TrackingId)) swaps++; who[b.TrackingId] = b.Slot; log.AppendLine($"  第 {frame} 帧：编号 {b.TrackingId} → 人物 {b.Slot + 1}，x = {b[J.SpineBase].Position.X:0.00}"); }
                 parts.Add("{\"trackingId\":\"" + b.TrackingId + "\",\"joints\":[" + string.Join(",", b.Joints.Select((k, i) => $"{{\"j\":{i},\"s\":{(int)k.State},\"p\":[{k.Position.X.ToString("0.0000", inv)},{k.Position.Y.ToString("0.0000", inv)},{k.Position.Z.ToString("0.0000", inv)}]}}")) + "]}");
@@ -122,6 +141,9 @@ static class TrackerTest
         }
         output.Close(); ms.Sort();
         Console.WriteLine($"{frame} 帧；每帧毫秒 中位 {ms[ms.Count / 2]:0.0} 95% {ms[ms.Count * 95 / 100]:0.0} 99% {ms[ms.Count * 99 / 100]:0.0}；人物分配变动 {swaps} 次\n{log}");
+        apart.Sort(); float near = apart.Count == 0 ? 0 : apart[apart.Count / 2]; bool calm = longest < 0.2525f && leaps < 0.005 * thumbs && near < 0.03f;      // 小臂再长，拇指最远也只到 0.72 × 35 厘米
+        Console.WriteLine($"{(calm ? "通过  " : "不对  ")}拇指：最远离手腕 {longest * 100:0.0} 厘米，{thumbs} 个里突然跳动 {leaps} 次；离微软看清楚的 {apart.Count} 个，中位数 {near * 100:0.0} 厘米");
+        if (!calm) Environment.Exit(1);
         if (scene == null) return;
         int left = real.Where(k => k.Key != k.Value).Select(k => k.Value).Distinct().Count(), late = back - From - Gone; bool ok = left > 0 && came.Count == left && late <= 30 && wrong == 0 && swaps == 0;
         Console.WriteLine($"{(ok ? "通过  " : "不对  ")}{scene}：离开的 {left} 人里 {came.Count} 人认回了原来的位置，最慢 {(back < 0 ? "——" : (late / 30.0).ToString("0.00"))} 秒，站错位置 {wrong} 帧，分配变动 {swaps} 次");

@@ -217,7 +217,7 @@ PAGES = (
     ('让它们动起来 Data', '打开“Kinect 动捕”程序，火柴人就会跟着动。先开哪一个都可以。\n两个程序在两台电脑上时：两台连同一个网络，在那边“Kinect 动捕”的菜单\n“TouchDesigner → 接收地址和端口”里，填画面上写着的这台电脑的地址。\n这台电脑上的“Kinect 动捕”要关掉，两边同时发会打架。\nWindows 防火墙问要不要允许 TouchDesigner 时，点允许。还是收不到，\n就在 Windows 的网络设置里，把现在连着的网络改成“专用网络”。\n\n'
      'Start the Kinect app and the figures follow.\nOn two computers: enter the address shown in the picture in the Kinect app\nover there, quit the Kinect app here, let TouchDesigner through the firewall and set the network to Private.'),
     ('改样子 Look', '点一下 avatars 这个节点，右边出现“Avatars”那一页（没有就按 P）。\n颜色、粗细、头的大小、三人间距、镜像、镜头远近，都在那里拖。\n\n'
-     'Select the avatars node. Colors, thickness, spacing, mirror and camera\nare on its "Avatars" parameter page (press P if you do not see it).'),
+     'Select the avatars node. Colours, thickness, spacing, mirror and camera\nare on its "Avatars" parameter page (press P if you do not see it).'),
     ('全屏投影 Fullscreen', '“Avatars”页最下面：先选投到第几块屏幕（从 0 数），\n再打开“全屏投影”。按 Esc 关闭。\n\n'
      'At the bottom of the page: choose the display (counting from 0),\nthen switch on Fullscreen. Press Esc to close it.'),
     ('接着做效果 Effects', '选中 avatars 按 i 可以走进去，按 u 出来。里面的 out 就是最后的画面，\n从它后面接着做效果；想换质感，改 look1 和 look2。\n\n'

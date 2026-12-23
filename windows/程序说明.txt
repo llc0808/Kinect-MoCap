@@ -31,7 +31,7 @@
 
 连接 TouchDesigner
   还没有 TouchDesigner：在 derivative.ca 下载安装，第一次打开时注册一个免费账号，领免费的 Non-Commercial 许可
-  （只能用在不收费的场合，画面最大 1280×1280）。
+  （只能用在没有报酬的非商业项目里，画面最大 1280×1280）。
   点程序的菜单 TouchDesigner → 复制搭建命令，到 TouchDesigner 里打开 Dialogs → Textport。它左上角的小按钮要显示 Py
   （显示 T 时点一下它），然后粘贴，回车，三个火柴人就搭好了（用的是这个文件夹里的 avatars.py，所以别把它删掉）。
   TouchDesigner 在另一台电脑上时：

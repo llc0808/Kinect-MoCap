@@ -1,3 +1,3 @@
 normal frames 240 both slots 238 identity swaps 0 ms median … p95 … floor 2
-2D err median 9.6 px  3D err median 2.8 cm p90 5.0 cm
-SpineBase:4 SpineMid:2 Neck:2 Head:2 ShoulderLeft:4 ElbowLeft:3 WristLeft:3 HandLeft:4 ShoulderRight:4 ElbowRight:4 WristRight:3 HandRight:4 HipLeft:2 KneeLeft:2 AnkleLeft:3 FootLeft:1 HipRight:3 KneeRight:2 AnkleRight:3 FootRight:1 SpineShoulder:3 HandTipLeft:5 ThumbLeft:4 HandTipRight:4 ThumbRight:4
+2D err median 10.2 px  3D err median 2.8 cm p90 5.2 cm
+SpineBase:4 SpineMid:2 Neck:2 Head:2 ShoulderLeft:4 ElbowLeft:3 WristLeft:3 HandLeft:4 ShoulderRight:4 ElbowRight:4 WristRight:3 HandRight:4 HipLeft:2 KneeLeft:2 AnkleLeft:3 FootLeft:1 HipRight:3 KneeRight:2 AnkleRight:3 FootRight:1 SpineShoulder:3 HandTipLeft:5 ThumbLeft:6 HandTipRight:4 ThumbRight:6

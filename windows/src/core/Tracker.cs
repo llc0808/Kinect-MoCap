@@ -42,11 +42,39 @@ namespace KinectMoCap
             0.045f, 0.045f, 0, 0.045f, 0 };             // 肩中点 指尖 拇指
         const float Guess = 1.5f;                       // 微软自己标成“推断”的关节，误差放大这么多
 
+        /// 拇指单独处理。微软给的拇指抖得厉害，偶尔会跳到半米以外。
+        /// 它长在手上：小臂转到哪里，先跟到哪里；再慢慢靠向微软给的位置，那个位置不可信时靠向平常的位置（由真人录制里看清楚的 929 次定出来）。
+        /// 相对小臂每秒最多动 1.2 米，所以不会突然跳出去。和 Mac 版的做法相同
+        struct Thumb
+        {
+            Vector3 at, arm;                 // 上一刻：拇指相对手腕的位置，小臂的方向
+            /// seen：微软给的拇指，相对手腕（米）；forearm：肘到腕；inward：从这只手指向身体另一侧的方向；front：身体正前方。sure：这一次给的能不能信
+            public Vector3 Follow(Vector3 seen, Vector3 forearm, Vector3 inward, Vector3 front, float dt, out bool sure)
+            {
+                float n = forearm.Length(), l = Util.Clamp(n, 0.12f, 0.35f); bool first = arm == Vector3.Zero; Vector3 dir = n > 1e-3f ? forearm / n : first ? new Vector3(0, -1, 0) : arm;
+                // 平常在小臂旁边，朝身体内侧、略微向前。手臂向两侧平举时，内侧和小臂在一条线上，就靠“向前”
+                Vector3 side = inward + front * 0.5f; side -= dir * Vector3.Dot(side, dir);
+                Vector3 usual = forearm * 0.54f + side * (0.22f * l / Math.Max(side.Length(), 0.2f));
+                sure = seen.Length() < 0.85f * l;
+                if (first || Vector3.Dot(arm, dir) <= -0.99f) at = usual; else at = Turn(arm, dir, at);      // 一下子掉了个头，就不知道该往哪边转，直接回到平常的位置
+                Vector3 step = ((sure ? seen : usual) - at) * (1 - (float)Math.Exp(-dt / (sure ? 0.06f : 0.25f)));
+                step *= Math.Min(1, 1.2f * dt / Math.Max(step.Length(), 1e-6f));
+                at += step; at *= Math.Min(1, 0.72f * l / Math.Max(at.Length(), 1e-6f)); arm = dir;
+                return at;
+            }
+            /// 把 x 跟着小臂从方向 a 转到方向 b。a 和 b 不能正好相反
+            static Vector3 Turn(Vector3 a, Vector3 b, Vector3 x)
+            {
+                Vector3 k = Vector3.Cross(a, b); float c = Vector3.Dot(a, b);
+                return x * c + Vector3.Cross(k, x) + k * (Vector3.Dot(k, x) / (1 + c));
+            }
+        }
         sealed class Track
         {
             public ulong Sdk; public int Id, Seat, Hits, Solid;           // Hits：见过几帧；Solid：有几帧在深度画面里确实有一具身体
             public double LastSeen, FitAt = -10; public IntPtr Fitter = Solver.sf_create();
             public RawBody Raw; public Body Body; public float[] Look; public Solver.Result Fit;
+            public readonly Thumb[] Thumbs = new Thumb[2];
             public bool Known => Hits >= 3 && Solid >= 3;
             ~Track() { Solver.sf_destroy(Fitter); }
         }
@@ -98,7 +126,7 @@ namespace KinectMoCap
             for (int i = 0; i < live.Count; i++)
             {
                 Track t = live[i]; if (solved[i]) t.FitAt = now;
-                t.Body = Build(t, solved[i], now, maps, Lag(s));
+                t.Body = Build(t, solved[i], now, maps, Lag(s), (float)Math.Min(host, 0.2));
                 if (o.BodyIndex != null && s.Color != null) Remember(t, o, maps);
             }
             tracks.RemoveAll(t => now - t.LastSeen > (t.Known ? 1.5 : 0.1));
@@ -181,7 +209,7 @@ namespace KinectMoCap
             t.Fit = q; return true;
         }
 
-        Body Build(Track t, bool solved, double now, CalibrationMaps maps, float lag)
+        Body Build(Track t, bool solved, double now, CalibrationMaps maps, float lag, float dt)
         {
             var b = new Body(); RawBody r = t.Raw; float ahead = (float)(now - t.FitAt);
             bool use = solved || ahead < 0.3f;         // 这一帧没算出来：顺着刚才的动作往前推一点，全部标成“推断”；超过 0.3 秒改用微软的骨架
@@ -190,7 +218,7 @@ namespace KinectMoCap
                 for (int j = 0; j < K2.Joints; j++)
                 {
                     ref Joint k = ref b.Joints[j]; Vector3 v = Vector3.Zero;
-                    bool thumb = j == (int)J.ThumbLeft || j == (int)J.ThumbRight;       // 求解器不管拇指：保持微软给的“拇指离手腕多远”
+                    bool thumb = j == (int)J.ThumbLeft || j == (int)J.ThumbRight;       // 求解器不管拇指
                     if (use && !thumb && q->State[j] != 0)
                     {
                         v = new Vector3(q->Velocity[j * 3], q->Velocity[j * 3 + 1], q->Velocity[j * 3 + 2]);
@@ -201,7 +229,18 @@ namespace KinectMoCap
                     {
                         int w = Skeleton.Parent[j]; bool hang = use && w >= 0 && q->State[w] != 0 && r.State[w] != Seen.None;
                         k.Position = r.Position[j]; k.State = r.State[j];
-                        if (hang) k.Position += new Vector3(q->Position[w * 3], q->Position[w * 3 + 1], q->Position[w * 3 + 2]) - r.Position[w];
+                        if (thumb && b.Joints[w].State != Seen.None && b.Joints[w - 1].State != Seen.None && r.State[w] != Seen.None)      // w 是手腕，w - 1 是手肘
+                        {
+                            Vector3 wrist = b.Joints[w].Position, across = b[J.ShoulderRight].Position - b[J.ShoulderLeft].Position; bool sure;
+                            Vector3 front = Vector3.Cross(b[J.SpineShoulder].Position - b[J.SpineBase].Position, across);           // 正前方：上 × 右
+                            front = front.Length() > 1e-5f ? Vector3.Normalize(front) : new Vector3(0, 0, -1);
+                            k.Position = wrist + t.Thumbs[j == (int)J.ThumbLeft ? 0 : 1].Follow(r.Position[j] - r.Position[w], wrist - b.Joints[w - 1].Position,
+                                across * ((j == (int)J.ThumbLeft ? 1 : -1) / Math.Max(across.Length(), 1e-3f)), front, dt, out sure);
+                            if (!sure) k.State = Seen.Inferred;
+                        }
+                        else if (thumb && !(r.State[w] != Seen.None && (r.Position[j] - r.Position[w]).Length() < 0.25f)) { k = default(Joint); continue; }      // 没有手腕可以依靠，又离得太远：不要
+                        else if (hang) k.Position += new Vector3(q->Position[w * 3], q->Position[w * 3 + 1], q->Position[w * 3 + 2]) - r.Position[w];
+                        if (use && w >= 0 && q->State[w] != 0) v = new Vector3(q->Velocity[w * 3], q->Velocity[w * 3 + 1], q->Velocity[w * 3 + 2]);      // 彩色画面比深度画面晚一点，跟着手腕一起补
                     }
                     if (k.State == Seen.None) continue;
                     k.Confidence = k.State == Seen.Tracked ? 1 : 0.5f; b.Confidence += k.Confidence / K2.Joints;

@@ -3,12 +3,15 @@ import Foundation
 import simd
 func rot(_ e: SIMD3<Float>) -> simd_float3x3 { let r = e * .pi / 180   // 先 X 再 Y 再 Z
   return simd_float3x3(simd_quatf(angle: r.z, axis: [0,0,1]) * simd_quatf(angle: r.y, axis: [0,1,0]) * simd_quatf(angle: r.x, axis: [1,0,0])) }
+/// 每次都一样的随机数，结果才能逐字比较
+struct Dice: RandomNumberGenerator { var s: UInt64 = 20261222; mutating func next() -> UInt64 { s = s &* 6364136223846793005 &+ 1442695040888963407; return (s ^ (s >> 33)) &* 0xff51afd7ed558ccd } }
 @main struct M { static func main() { setvbuf(stdout, nil, _IONBF, 0)
   let port = Int(CommandLine.arguments[1])!, out = CommandLine.arguments[2]
   let r = SynthRenderer(), t = BodyTracker(), mk = AvatarMaker(), osc = OSCSender()
-  // 角度换算：随机姿势往返
+  // 角度换算：随机姿势往返。离 ±90° 不到 0.26° 时 X、Z 分不开，误差会大一些，最多约半度
+  var dice = Dice()
   var worst: Float = 0; var last: SIMD3<Float>? = nil
-  for _ in 0..<20000 { let q = simd_quatf(ix: .random(in: -1...1), iy: .random(in: -1...1), iz: .random(in: -1...1), r: .random(in: -1...1)).normalized
+  for _ in 0..<20000 { let q = simd_quatf(ix: .random(in: -1...1, using: &dice), iy: .random(in: -1...1, using: &dice), iz: .random(in: -1...1, using: &dice), r: .random(in: -1...1, using: &dice)).normalized
     let e = OSCSender.degrees(q, near: last); last = e; let a = rot(e), b = simd_float3x3(q); for c in 0..<3 { worst = max(worst, simd_length(a[c] - b[c])) } }
   for s in [Float(1), -1] { for z in stride(from: Float(-170), to: 180, by: 20) { let q = simd_quatf(angle: z * .pi/180, axis: [0,0,1]) * simd_quatf(angle: s * .pi/2, axis: [0,1,0]) * simd_quatf(angle: 0.6, axis: [1,0,0])
     let a = rot(OSCSender.degrees(q, near: [10, 80, 30])), b = simd_float3x3(q); for c in 0..<3 { worst = max(worst, simd_length(a[c] - b[c])) } } }
